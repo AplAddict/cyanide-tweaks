@@ -553,6 +553,44 @@ check("settings list is grouped, ordered, and compact", () => {
     assert.ok(!/@param: number/.test(SCRIPT), "number params render as a 0-1 slider on device");
 });
 
+check("discord URL must be an https discord host, not just contain the webhook path", () => {
+    const cases = [
+        ["https://discord.com/api/webhooks/1/a", true], ["https://discordapp.com/api/webhooks/1/a", true],
+        ["https://ptb.discord.com/api/webhooks/1/a?thread_id=2", true], ["https://canary.discord.com/api/v10/webhooks/1/a", true],
+        ["https://evil.example/discord.com/api/webhooks/1/a", false], ["https://discord.com.evil.example/api/webhooks/1/a", false],
+        ["https://evil.example/x?u=discordapp.com/api/webhooks/1/a", false], ["http://discord.com/api/webhooks/1/a", false]
+    ];
+    for (const [url, ok] of cases) {
+        const logs = (boot({ iaDiscordUrl: url }), global.calls.filter(c => c.log).map(c => c.log).join("\n"));
+        assert.strictEqual(logs.includes("detector ready"), ok, url);
+    }
+});
+
+const ROOT = path.join(__dirname, "..");
+const FEED_TWEAK = JSON.parse(fs.readFileSync(path.join(ROOT, "repotweaks.json"), "utf8"));
+
+check("feed entry: exact author, beta name and description, version matches the build", () => {
+    const t = FEED_TWEAK.tweaks.find(x => x.id === "izip.intruder-alert");
+    assert.ok(t, "izip.intruder-alert missing");
+    assert.strictEqual(FEED_TWEAK.author, "IZIP (AplAddict)");
+    assert.strictEqual(t.author, "IZIP (AplAddict)");
+    assert.strictEqual(t.name, "Intruder Alert (Beta)");
+    assert.ok(t.description.startsWith("Beta. "), t.description);
+    const version = fs.readFileSync(path.join(ROOT, "src", "intruder_alert", "VERSION"), "utf8").trim();
+    assert.strictEqual(t.version, version);
+    assert.ok(SCRIPT.startsWith("// intruder_alert.js  v" + version + "  "), "built script header is not v" + version);
+});
+
+check("no webhook token or key is written in the source, the build or the feed", () => {
+    const files = [path.join(ROOT, "tweaks", "intruder_alert.js"), path.join(ROOT, "repotweaks.json")];
+    for (const f of fs.readdirSync(path.join(ROOT, "src", "intruder_alert"))) if (/\.(js|params|txt)$/.test(f)) files.push(path.join(ROOT, "src", "intruder_alert", f));
+    for (const f of files) {
+        const text = fs.readFileSync(f, "utf8");
+        assert.ok(!/webhooks\/\d+\/[\w-]+/.test(text), "webhook id/token in " + path.basename(f));
+        assert.ok(!/(ghp_|xox[bp]-|AKIA)[A-Za-z0-9]/.test(text), "token in " + path.basename(f));
+    }
+});
+
 const failed = results.filter(r => r.startsWith("FAIL"));
 console.log(results.join("\n"));
 console.log(failed.length ? "\n" + failed.length + " FAILED" : "\nall " + results.length + " passed");
