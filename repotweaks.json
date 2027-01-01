@@ -13,6 +13,18 @@
       "minIOS": "27.0",
       "maxIOS": "27.2.1",
       "compatibilityNote": "Cyanide Terminus on iOS 27.0–27.2.1. Log only."
+    },
+    {
+      "id": "izip.passcode-probe",
+      "name": "Passcode Probe",
+      "description": "Read-only. Logs which SpringBoard classes and selectors expose a failed-passcode counter, then watches it. Enter a wrong passcode and send back the log. It does not take photos.",
+      "version": "0.1.0",
+      "author": "IZIP",
+      "symbol": "lock.trianglebadge.exclamationmark",
+      "scriptURL": "https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/tweaks/passcode_probe.js",
+      "minIOS": "27.0",
+      "maxIOS": "27.2.1",
+      "compatibilityNote": "Untested on device. Read-only getters."
     }
   ]
 }
