@@ -106,4 +106,4 @@ IA.channels = makeRegistry("channel");
 // Effect def:   { id, label, experimental?, maxSeconds, configSchema, run(ev, cfg, ctx) -> {ok, detail}, stop() }
 IA.effects = makeRegistry("effect");
 // Register a param->config mapping (so settings UI values flow into IA.config).
-IA.registerParam = function (varName, path, kind, isInt) { IA.paramMap.push({ v: varName, path: path, kind: kind || "text", int: !!isInt }); };
+IA.registerParam = function (varName, path, kind, isInt, getter) { IA.paramMap.push({ v: varName, path: path, kind: kind || "text", int: !!isInt, get: getter }); };

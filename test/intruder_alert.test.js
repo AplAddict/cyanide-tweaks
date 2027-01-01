@@ -10,10 +10,14 @@ function boot(globals, deviceOpts) {
     require("./mock_runtime.js");
     const dev = global.__heap.makeDevice(deviceOpts);
     if (globals && globals.__install) globals.__install();
-    Object.assign(global, globals);
+    const lexical = globals && globals.__lexical;
+    const vars = Object.assign({}, globals); delete vars.__install; delete vars.__lexical;
+    let prefix = "";
+    if (lexical) for (const k of Object.keys(vars)) prefix += "let " + k + " = " + JSON.stringify(vars[k]) + ";\n";
+    else Object.assign(global, vars);
     const exposed = {};
     const wrapped = SCRIPT.replace(/\}\)\(\);\s*$/, "exposed.IA = IA; })();");
-    eval(wrapped);
+    eval(prefix + wrapped);
     return { dev: dev, IA: exposed.IA };
 }
 const results = [];
@@ -196,6 +200,14 @@ check("secrets never reach the log even when a channel fails", () => {
     boot({ iaTelegramToken: "123456:ABCDEFghijklmnopqrstuvwxyz0123456789", iaTelegramChat: "42", iaTestOnApply: true });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(!logs.includes("ABCDEFghijklmnopqrstuvwxyz"), logs);
+});
+
+check("settings injected as lexical globals (let/const) are still read", () => {
+    boot({ __lexical: true, iaPopup: true, iaFlash: true, iaPollMs: 500 });
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(logs.includes("effects on: popup, flash"), logs);
+    assert.ok(global.calls.some(c => c.timer && c.timer.ms === 500), logs);
+    assert.ok(/settings read 3\/34/.test(logs), logs);
 });
 
 check("armed log shows which effects were loaded from settings", () => {

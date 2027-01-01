@@ -17,9 +17,13 @@ IA.config.defaults = function () {
 // Pull injected globals (from // @param lines) into IA.config via IA.paramMap.
 IA.config.load = function () {
     var cfg = IA.config.defaults();
+    var seen = 0;
     for (var i = 0; i < IA.paramMap.length; i++) {
         var p = IA.paramMap[i];
-        var raw = IA.util.globalVar(p.v);
+        var raw;
+        try { raw = p.get ? p.get() : undefined; } catch (_) { raw = undefined; }
+        if (raw === undefined) raw = IA.util.globalVar(p.v);
+        if (raw !== undefined && raw !== null) seen++;
         if (raw === undefined || raw === null || raw === "") continue;
         var val = raw;
         if (p.kind === "switch") val = (raw === true || raw === "true" || raw === 1 || raw === "1");
@@ -38,6 +42,8 @@ IA.config.load = function () {
             if (fv !== undefined && fv !== null && String(fv).replace(/\s+/g, "") !== "") cc.enabled = true;
         }
     }
+    cfg.paramsSeen = seen;
+    cfg.paramsTotal = IA.paramMap.length;
     IA.config.current = cfg;
     return cfg;
 };
@@ -67,5 +73,5 @@ IA.config.summary = function (cfg) {
         var ec = cfg.effects[IA.effects.list[j].id];
         if (ec && ec.enabled) effectsOn.push(IA.effects.list[j].id);
     }
-    return "channels on: " + (on.join(", ") || "none") + "; effects on: " + (effectsOn.join(", ") || "none") + "; poll " + cfg.pollMs + "ms; cooldown " + cfg.cooldownSeconds + "s";
+    return "channels on: " + (on.join(", ") || "none") + "; effects on: " + (effectsOn.join(", ") || "none") + "; poll " + cfg.pollMs + "ms; cooldown " + cfg.cooldownSeconds + "s; settings read " + cfg.paramsSeen + "/" + cfg.paramsTotal;
 };

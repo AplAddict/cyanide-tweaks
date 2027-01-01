@@ -68,7 +68,7 @@ def main() -> int:
             continue
         mapped.add(cols[0])
         isint = "true" if len(cols) > 2 and cols[2] == "int" else "false"
-        reg.append(f'IA.registerParam("{cols[0]}", "{cols[1]}", "{kinds[cols[0]]}", {isint});')
+        reg.append(f'IA.registerParam("{cols[0]}", "{cols[1]}", "{kinds[cols[0]]}", {isint}, function () {{ return typeof {cols[0]} !== "undefined" ? {cols[0]} : undefined; }});')
     for var in kinds:
         if var not in mapped:
             errors.append(f"{var}: @param has no line in paths.txt")
