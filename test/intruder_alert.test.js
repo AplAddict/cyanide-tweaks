@@ -189,6 +189,21 @@ check("secrets never reach the log even when a channel fails", () => {
     assert.ok(!logs.includes("ABCDEFghijklmnopqrstuvwxyz"), logs);
 });
 
+check("armed log shows which effects were loaded from settings", () => {
+    boot({ iaEnabled: true, iaLog: true, iaPopup: true, iaFlash: true, iaWiggle: true });
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(logs.includes("effects on: popup, flash, iconwiggle"), logs);
+});
+
+check("effect failures are visible in the log", () => {
+    const ctx = boot({ iaEnabled: true, iaLog: true, iaPopup: true });
+    const effect = ctx.IA.effects.get("popup");
+    effect.run = () => ({ ok: false, detail: "no window" });
+    ctx.IA.engine.testFire();
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(logs.includes("effect popup failed: no window"), logs);
+});
+
 const failed = results.filter(r => r.startsWith("FAIL"));
 console.log(results.join("\n"));
 console.log(failed.length ? "\n" + failed.length + " FAILED" : "\nall " + results.length + " passed");

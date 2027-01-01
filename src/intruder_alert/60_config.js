@@ -49,10 +49,14 @@ IA.config.validate = function (cfg) {
 };
 
 IA.config.summary = function (cfg) {
-    var on = [];
+    var on = [], effectsOn = [];
     for (var i = 0; i < IA.channels.list.length; i++) {
         var cc = cfg.channels[IA.channels.list[i].id];
         if (cc && cc.enabled) on.push(IA.channels.list[i].id);
     }
-    return "channels on: " + (on.join(", ") || "none") + "; poll " + cfg.pollMs + "ms; cooldown " + cfg.cooldownSeconds + "s";
+    for (var j = 0; j < IA.effects.list.length; j++) {
+        var ec = cfg.effects[IA.effects.list[j].id];
+        if (ec && ec.enabled) effectsOn.push(IA.effects.list[j].id);
+    }
+    return "channels on: " + (on.join(", ") || "none") + "; effects on: " + (effectsOn.join(", ") || "none") + "; poll " + cfg.pollMs + "ms; cooldown " + cfg.cooldownSeconds + "s";
 };

@@ -27,7 +27,11 @@ IA.engine.dispatch = function (ev) {
         var ef = IA.effects.list[j];
         var ec = cfg.effects[ef.id];
         if (!ec || !ec.enabled) continue;
-        try { ef.run(ev, ec, { config: cfg }); }
+        try {
+            var effectResult = ef.run(ev, ec, { config: cfg });
+            if (!effectResult || !effectResult.ok) IA.util.say("effect " + ef.id + " failed: " + (effectResult && effectResult.detail || "no result"));
+            else IA.util.say("effect " + ef.id + " returned ok: " + (effectResult.detail || "no detail") + " (visibility not verified)");
+        }
         catch (e2) { IA.util.say("effect " + ef.id + " threw: " + (e2 && e2.message)); }
     }
     IA.state.events++;
