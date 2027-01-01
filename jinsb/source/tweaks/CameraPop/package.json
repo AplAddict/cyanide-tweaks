@@ -1,7 +1,7 @@
 {
   "id": "izip.camera-pop",
   "name": "Camera Pop",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r (Will Smillie); press handling after Triggr Lite by Jond_ie. GPL-3.0",
   "section": "System",
   "only": "bar",
@@ -38,7 +38,7 @@
     },
     {
       "key": "doubleTime",
-      "title": "Double click time: how long a second click may take (seconds)",
+      "title": "Double click time to open the menu (seconds)",
       "kind": "slider",
       "default": 0.45,
       "min": 0.25,
@@ -46,12 +46,21 @@
       "step": 0.05
     },
     {
+      "key": "closeTime",
+      "title": "Double click time to close the menu (seconds; lower = clicking through apps closes it less easily)",
+      "kind": "slider",
+      "default": 0.3,
+      "min": 0.15,
+      "max": 0.8,
+      "step": 0.05
+    },
+    {
       "key": "openHold",
       "title": "Hold time to open the highlighted app (seconds)",
       "kind": "slider",
-      "default": 0.5,
-      "min": 0.3,
-      "max": 1.2,
+      "default": 0.7,
+      "min": 0.4,
+      "max": 2.0,
       "step": 0.05
     },
     {

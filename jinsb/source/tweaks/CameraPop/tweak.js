@@ -1,4 +1,4 @@
-// Camera Pop 0.4.0 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
+// Camera Pop 0.4.1 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
 //
 // Camera Control replaces PullOver's always-visible handle. Default ("Clicks"): double click it and your recent apps (or
 // favorites) pop out at the right edge; each single click moves the highlight on; hold a click to open the highlighted app
@@ -14,11 +14,11 @@
 // What is known and what is not: docs/camera-pop.md. The tweak logs one line at start and errors only; every line starts
 // with "[CameraPop]".
 
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
-const POP_Y = 0.66, MENU_SECONDS = 10;      // where the popup sits (fraction of the height), and how long an idle menu stays
+const POP_Y = 0.66, MENU_SECONDS = 20;      // where the popup sits (fraction of the height), and how long an idle menu stays
 const TARGET = "SBCaptureHardwareButton", ACTION = "_captureButtonGestureRecognizerAction:";
 const BACKDROP = "camerapop-backdrop";      // name of our own recognizer; every other recognizer is iOS's Camera Control
 
@@ -399,14 +399,14 @@ function begin(key) {
 // a press held for the hold time opens the highlighted app; a quick click moves the highlight on when it is let go.
 function beginInMenu(id) {
   cc.inMenu = true;
-  if (cc.menuTap && Date.now() - cc.menuTap < doubleTime() * 1000) {
+  if (cc.menuTap && Date.now() - cc.menuTap < clamp(num("closeTime", 0.3), 0.15, 0.8) * 1000) {
     cc.menuTap = 0; cc.done = true;
     const p = pop, app = p && p.apps[cc.menuPrev >= 0 && cc.menuPrev < p.apps.length ? cc.menuPrev : p.index];   // what was highlighted before the first click of the pair
     hidePopup();
     if (pref("menuDouble") === "Open the highlighted app" && app) openApp(app);
     return;
   }
-  after(clamp(num("openHold", 0.5), 0.3, 1.5), () => {
+  after(clamp(num("openHold", 0.7), 0.4, 2), () => {
     if (!cc.ours || cc.id !== id || !pop || cc.done) return;
     cc.done = true;
     const app = pop.apps[pop.index];

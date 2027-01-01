@@ -135,11 +135,11 @@ function check(name, f) { try { f(); passed++; } catch (e) { console.log("FAIL "
 const K = n => ({ pressDownTimestamp: n });
 const tap = (w, n, gap) => { w.press(1, K(n)); w.advance(0.08); w.press(3, K(n)); if (gap) w.advance(gap); };
 const openMenu = w => { tap(w, 1, 0.1); w.press(1, K(2)); w.advance(0.05); w.press(3, K(2)); };
-const holdOpen = (w, n) => { w.press(1, K(n)); w.advance(0.7); w.press(3, K(n)); w.advance(1); return w.presenters.map(x => x.app); };
+const holdOpen = (w, n) => { w.press(1, K(n)); w.advance(0.9); w.press(3, K(n)); w.advance(1); return w.presenters.map(x => x.app); };
 
 // ---- package ----
 check("package has the requested id, version and credits", () => {
-  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.4.0");
+  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.4.1");
   for (const w of ["PullOver Pro", "Jond_ie", "c1d3r", "GPL-3.0"]) assert.ok(PKG.description.includes(w) || PKG.author.includes(w), w);
   assert.ok(fs.existsSync(path.join(DIR, "LICENSE")) && /GNU GENERAL PUBLIC LICENSE/.test(fs.readFileSync(path.join(DIR, "LICENSE"), "utf8")));
   assert.ok(/GPL-3\.0/.test(SRC.slice(0, 1200)) && /c1d3r/.test(SRC.slice(0, 1200)) && /Jond_ie/.test(SRC.slice(0, 1200)));
@@ -148,14 +148,14 @@ check("package has the requested id, version and credits", () => {
 check("no webhook or secret value is in the tweak", () => { assert.ok(!/discord(app)?\.com\/api\/webhooks|hooks\.slack|https?:\/\/[^\s"']*token/i.test(SRC + JSON.stringify(PKG))); });
 check("no slide, diagnostics or self-test code or settings are left", () => {
   assert.ok(!/_dynamicButtons|translationInView|locationInView|selfTest|diagnostics|logOnly|autoCycle|slideStep|reverseSlide|holdDelay|stepSeconds|"trigger"/.test(SRC + JSON.stringify(PKG)));
-  assert.deepStrictEqual(PKG.prefs.filter(p => p.key).map(p => p.key), ["source", "count", "favorites", "doubleTime", "openHold", "menuDouble", "shortPress", "haptics", "closeOnHome"]);
+  assert.deepStrictEqual(PKG.prefs.filter(p => p.key).map(p => p.key), ["source", "count", "favorites", "doubleTime", "closeTime", "openHold", "menuDouble", "shortPress", "haptics", "closeOnHome"]);
 });
 
 // ---- start ----
 check("starts with nothing on screen, hooks the Camera Control action and logs one line", () => {
   const w = makeWorld({});
   assert.ok(w.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"] && w.hooks["SpringBoard frontDisplayDidChange:"]);
-  assert.deepStrictEqual(w.logs, ["[CameraPop] ready 0.4.0"]);
+  assert.deepStrictEqual(w.logs, ["[CameraPop] ready 0.4.1"]);
   assert.ok(!w.windowHidden.includes(false), "window was shown at start");
   assert.ok(w.count("addGestureRecognizer:") === 1, "only the backdrop has a recognizer");
 });
@@ -167,7 +167,7 @@ check("a missing class or a failing hook is logged, not thrown", () => {
 });
 check("a normal session logs nothing beyond the start line", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1); tap(w, 10, 1); holdOpen(w, 50); w.advance(2);
-  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready 0.4.0"], w.logs.join(" || "));   // (the fake has no keyboard focus method)
+  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready 0.4.1"], w.logs.join(" || "));   // (the fake has no keyboard focus method)
 });
 
 // ---- pass-through ----
@@ -221,6 +221,14 @@ check("a double click with the menu open closes it and opens nothing; the hold t
   tap(w, 10, 0.15); w.press(1, K(11)); w.advance(1.5); w.press(3, K(11)); w.advance(1);
   assert.ok(!w.visible(), "menu gone"); assert.strictEqual(w.presenters.length, 0); assert.deepStrictEqual(w.launched, []);
 });
+check("clicking through the apps quickly (0.4 s between clicks) moves the highlight and does not close the menu", () => {
+  const w = makeWorld({}); openMenu(w); w.advance(1);
+  tap(w, 10, 0.4); tap(w, 11, 0.4); tap(w, 12, 0.4); assert.ok(w.visible(), "still open");
+  assert.deepStrictEqual(holdOpen(w, 50), ["com.apple.mobilenotes"]);
+});
+check("a click held for 0.6 s moves on and does not open an app", () => {
+  const w = makeWorld({}); openMenu(w); w.advance(1); w.press(1, K(10)); w.advance(0.6); w.press(3, K(10)); w.advance(1); assert.strictEqual(w.presenters.length, 0); assert.ok(w.visible());
+});
 check("setting 'open the highlighted app': the double click opens the app that was highlighted before the pair", () => {
   const w = makeWorld({ prefs: { menuDouble: "Open the highlighted app" } }); openMenu(w); w.advance(1);
   tap(w, 10, 1); tap(w, 11, 0.15); w.press(1, K(12)); w.advance(0.05); w.press(3, K(12)); w.advance(1);
@@ -228,7 +236,7 @@ check("setting 'open the highlighted app': the double click opens the app that w
 });
 check("a hold opens the app once; letting go afterwards does nothing more", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1);
-  w.press(1, K(10)); w.advance(0.7); assert.strictEqual(w.presenters.length, 1, "opened while still held"); w.press(3, K(10)); w.advance(1);
+  w.press(1, K(10)); w.advance(0.5); assert.strictEqual(w.presenters.length, 0, "not yet"); w.advance(0.3); assert.strictEqual(w.presenters.length, 1, "opened while still held"); w.press(3, K(10)); w.advance(1);
   assert.strictEqual(w.presenters.length, 1);
 });
 check("a cancelled press changes nothing", () => {
@@ -237,12 +245,12 @@ check("a cancelled press changes nothing", () => {
 });
 check("the repeated state 1 of one press is not a new press", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1);
-  w.press(1, K(10)); w.press(1, K(10)); w.press(1, K(10)); w.advance(0.7); w.press(3, K(10)); w.advance(1);
+  w.press(1, K(10)); w.press(1, K(10)); w.press(1, K(10)); w.advance(0.9); w.press(3, K(10)); w.advance(1);
   assert.strictEqual(w.presenters.length, 1);
 });
-check("the menu closes itself after 10 seconds, and a click restarts the time", () => {
-  const w = makeWorld({}); openMenu(w); w.advance(9); assert.ok(w.visible()); w.advance(2); assert.ok(!w.visible());
-  const v = makeWorld({}); openMenu(v); v.advance(8); tap(v, 10, 0); v.advance(8); assert.ok(v.visible(), "a click restarts the time"); v.advance(3); assert.ok(!v.visible());
+check("the menu closes itself after 20 seconds, and a click restarts the time", () => {
+  const w = makeWorld({}); openMenu(w); w.advance(19); assert.ok(w.visible()); w.advance(2); assert.ok(!w.visible());
+  const v = makeWorld({}); openMenu(v); v.advance(15); tap(v, 10, 0); v.advance(15); assert.ok(v.visible(), "a click restarts the time"); v.advance(6); assert.ok(!v.visible());
 });
 check("after the menu is closed, one click opens Camera again after the wait", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1); tap(w, 10, 0.15); tap(w, 11, 0.1); w.advance(1); assert.ok(!w.visible());
@@ -288,3 +296,4 @@ check("opening the menu over the overlay and holding swaps the app", () => {
 });
 
 console.log(process.exitCode ? "FAILED" : "camerapop: " + passed + " checks passed");
+

@@ -1,4 +1,4 @@
-# Camera Pop (jinsb tweak `izip.camera-pop` 0.4.0)
+# Camera Pop (jinsb tweak `izip.camera-pop` 0.4.1)
 
 Control a PullOver-style second app with **Camera Control**. Nothing is on screen until you call it.
 
@@ -6,12 +6,12 @@ Control a PullOver-style second app with **Camera Control**. Nothing is on scree
 
 1. **Double click** Camera Control: your recent apps (or favorites) pop out at the right edge. The app in front is left out.
 2. **Single click**: the highlight moves one app on (it wraps around).
-3. **Hold** a click for half a second: the highlighted app opens over the one you are in, leaving 50 pt of it visible.
-4. **Double click** again: the menu closes and nothing opens.
+3. **Hold** a click for 0.7 s: the highlighted app opens over the one you are in, leaving 50 pt of it visible.
+4. **Double click** again (second click within 0.3 s of the first): the menu closes and nothing opens. Clicking through the apps more slowly than that only moves the highlight.
 5. One click with no menu open opens Camera as usual, after a short wait (0.45 s) for a possible second click. With an app open over another, a single click closes it.
-6. The menu closes by itself after 10 s without a click, on a tap on the dimmed area, and on lock, Control Center or Cover Sheet.
+6. The menu closes by itself after 20 s without a click, on a tap on the dimmed area, and on lock, Control Center or Cover Sheet.
 
-Settings: apps shown (recent or favorites, how many, favorites by name), double click time, hold time, what a double click does with the menu open (`Close the menu` or `Open the highlighted app`), what a single click does (`Open Camera` or `Nothing`), haptic tick when the highlight moves, close when going Home.
+Settings: apps shown (recent or favorites, how many, favorites by name), double click time to open, double click time to close, hold time, what a double click does with the menu open (`Close the menu` or `Open the highlighted app`), what a single click does (`Open Camera` or `Nothing`), haptic tick when the highlight moves, close when going Home.
 
 It leaves Camera Control alone while Camera is in front, the phone is locked, it is sideways, or a call is coming in.
 
@@ -25,7 +25,7 @@ Needs an iPhone with Camera Control and a jinsb that supports your iOS (develope
 
 Confirmed on the phone (0.2.0): the popup appears, an app opens as the overlay, and a double click is seen as two presses.
 
-Not yet confirmed: the click-driven menu of 0.3.0 and 0.4.0, and the haptic tick.
+Not yet confirmed: the click-driven menu of 0.3.0 and 0.4.1, and the haptic tick.
 
 **Slide and light press are not available.** A phone log (Camera Control Probe 0.3.0) showed SpringBoard's Camera Control recognizer (`SBCaptureHardwareButtonFullPressRecognizer`) reports full clicks only; light presses and slides reach the Camera app and not SpringBoard. The position read during a held click (`_position` y) did not give a usable slide on the phone. An attempt to watch the events from inside Camera failed too: jinsb refuses apps that come with iOS ("Apps that come with iOS are not supported"). That is why the menu runs on clicks.
 
