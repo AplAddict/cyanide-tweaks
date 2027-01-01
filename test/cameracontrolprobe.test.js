@@ -52,7 +52,7 @@ function mkClass(sent, name, table) {
 function world(opts) {
   opts = opts || {};
   const sent = [], logs = [], afters = [], everys = [], hooks = {}, prefCbs = [], switchCbs = [];
-  const prefs = Object.assign({ logging: true, dump: true, dumpAgain: false, dumpRelated: true, probeIvars: true, autoHook: true, autoHookOwned: false, values: true, viewProbe: true, maxPerSec: 25, minGapMs: 40, maxLines: 1500 }, opts.prefs);
+  const prefs = Object.assign({ logging: true, dump: true, dumpAgain: false, dumpRelated: true, probeIvars: true, autoHook: true, autoHookOwned: false, values: true, events: false, viewProbe: true, maxPerSec: 25, minGapMs: 40, maxLines: 1500 }, opts.prefs);
   const state = { rec: 1 };
   const recTable = { methods: { state: () => state.rec, name: null, numberOfTouches: 1, isEnabled: true, currentForce: 0.75, "translationInView:": [0, state.slide || 0], "velocityInView:": [0, 0], "locationInView:": [12, 34], force: 0.5 }, description: "<SBCaptureHardwareButtonFullPressRecognizer: 0x2; state = Began; target= <(action=_captureButtonGestureRecognizerAction:, target=<SBCaptureHardwareButton: 0x100>)>>" };
   if (opts.badRecognizer) recTable.explode = true;
@@ -65,6 +65,7 @@ function world(opts) {
   const classes = {
     SBCaptureHardwareButton: mkClass(sent, "SBCaptureHardwareButton", { methods: { _shortMethodDescription: "in SBCaptureHardwareButton:\n\tClass Methods:\n\t\t+ (id)sharedThing;", superclass: mkClass(sent, "SBHardwareButton", { methods: { superclass: null } }), "instancesRespondToSelector:": sel => KNOWN.concat(["_slideUpdated:", "_withBlock:other:", "slideProgress", "isPressedDown", "plainNoArgs", "description", "initWithFoo:"]).includes(sel) } }),
     SBCaptureHardwareButtonFullPressRecognizer: mkClass(sent, "SBCaptureHardwareButtonFullPressRecognizer", { methods: { _shortMethodDescription: "in SBCaptureHardwareButtonFullPressRecognizer:\n\t\t- (void)touchesBegan:(id)a withEvent:(id)b;\n\t\t- (double)currentForce;", superclass: null } }),
+    _UIAbstractDynamicButtonGestureRecognizer: mkClass(sent, "_UIAbstractDynamicButtonGestureRecognizer", { methods: { "instancesRespondToSelector:": () => true, _shortMethodDescription: "in _UIAbstractDynamicButtonGestureRecognizer:\n\t\t- (void)_dynamicButtonsChanged:(id)a withEvent:(id)b;", superclass: null } }),
     UIApplication: mkClass(sent, "UIApplication", { methods: { sharedApplication: () => app } }),
     NSProcessInfo: mkClass(sent, "NSProcessInfo", { methods: { processInfo: () => mk(sent, "NSProcessInfo i", { methods: { systemUptime: 1000 } }) } })
   };
@@ -90,7 +91,7 @@ const ACTION = "SBCaptureHardwareButton._captureButtonGestureRecognizerAction:";
 function check(name, f) { try { f(); passed++; } catch (e) { console.log("FAIL " + name + "\n  " + e.stack.split("\n").slice(0, 5).join("\n  ")); process.exitCode = 1; } }
 
 check("package.json: id, version, settings incl. a logging switch that defaults on", () => {
-  assert.strictEqual(PKG.id, "izip.camera-control-probe"); assert.strictEqual(PKG.version, "0.2.0");
+  assert.strictEqual(PKG.id, "izip.camera-control-probe"); assert.strictEqual(PKG.version, "0.3.0");
   const p = PKG.prefs.find(x => x.key === "logging"); assert.ok(p && p.kind === "switch" && p.default === true);
   for (const r of PKG.prefs) assert.ok(["switch", "slider", "text", "choice", "note"].includes(r.kind));
 });
@@ -290,4 +291,17 @@ check("a class that is missing is reported, not thrown", () => {
 });
 
 Date.now = realNow;
+check("0.3.0 events: the recognizer hooks read the button event, log only changes, always call the original", () => {
+  const sent = [];
+  const ev = mk(sent, "_UIDynamicButtonEvent", { methods: { _shortMethodDescription: "in _UIDynamicButtonEvent:\n\t\t- (double)slideOffset;\n\t\t- (long long)phase;\n\t\t- (void)setFoo:(id)a;", slideOffset: 0.25, phase: 1 }, responds: ["slideOffset", "phase"] });
+  const w = world({ prefs: { events: true, autoHook: false, values: false } }); w.flush();
+  const key = "_UIAbstractDynamicButtonGestureRecognizer._dynamicButtonsChanged:withEvent:";
+  assert.ok(w.hooks[key], "hook installed");
+  const set = mk(sent, "__NSSetM", { methods: { allObjects: [], count: 1 } });
+  w.logs.length = 0; const r = w.fire(key, 7, set, ev); assert.strictEqual(r.value, 7); assert.strictEqual(r.calls, 1);
+  now += 100; w.fire(key, 7, set, ev); now += 100; w.fire(key, 7, set, ev);
+  assert.ok(w.events().length <= 2, "identical bodies are not logged twice: " + w.events().length);
+  assert.ok(w.text().includes("slideOffset=0.25"), w.text());
+});
+
 console.log("all " + passed + " passed");

@@ -11,7 +11,7 @@
 //  * Lines are rate limited (per second, per method, in total). Setting "logging" off makes the hooks pass the call on.
 //  * Messages are only reads: class, respondsToSelector:, valueForKey:, description, state, getters found by the dump.
 // Everything that came from the web (class names) is unverified and is only ever looked up, never assumed.
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const START = Date.now();
 const TARGET = "SBCaptureHardwareButton";
 const CHUNK = 420;
@@ -43,6 +43,8 @@ const DENY = /^(init|dealloc|\.cxx_destruct|description|debugDescription|hash|is
 const INTEREST = /defer|dispatch|fidelity|full|inhibit|button|press|gestur|recogni|touch|slid|swipe|force|pressure|click|haptic|tap|hold|scann|stationary|suppress|activat|capture|camera|event|begin|end|cancel|chang|down|up[A-Z:]|position|progress|delta|value|intensit|stage|light|pose|session|behavior|policy|interact|launch|state/i;
 const FORCE_RE = /[Dd]own|Up[A-Z:]|[Pp]ress|[Cc]lick|[Bb]egin|End|[Cc]ancel|Tap|[Hh]old|[Ss]tart|[Ss]top/;
 const SKIP_CLASS = /^(NS|__NS|_NS|UI|_UI|CA|OS_|BS|FB|CF|__CF|_CF)/;
+// Classes whose own zero-argument getters are ALL read (their names are not known in advance): the UIKit button event and what it carries.
+const LOOSE = /DynamicButton|PhysicalButton|ButtonEvent|ButtonTouch|ButtonPress/;
 const STATES = ["possible", "began", "changed", "ended", "cancelled", "failed"];
 
 // ---------------- small helpers: none of them throws ----------------
@@ -64,7 +66,7 @@ function chainOf(c) {                            // the superclasses of a class 
 const cfg = { active: true };
 function readCfg() {
   cfg.logging = bool("logging", true); cfg.dump = bool("dump", true); cfg.related = bool("dumpRelated", true); cfg.ivars = bool("probeIvars", true);
-  cfg.autoHook = bool("autoHook", false); cfg.owned = bool("autoHookOwned", false); cfg.values = bool("values", false); cfg.viewProbe = bool("viewProbe", true);
+  cfg.autoHook = bool("autoHook", false); cfg.owned = bool("autoHookOwned", false); cfg.values = bool("values", false); cfg.events = bool("events", true); cfg.viewProbe = bool("viewProbe", true);
   cfg.maxPerSec = Math.max(1, num("maxPerSec", 25)); cfg.minGapMs = Math.max(0, num("minGapMs", 40)); cfg.maxLines = Math.max(10, num("maxLines", 1500));
 }
 
@@ -171,6 +173,7 @@ function gettersFor(name, obj) {                  // the no-argument reads worth
     info.recognizer = has(obj, "state") && has(obj, "numberOfTouches");
     for (const sel of FIXED) if (has(obj, sel)) add(sel, false);
     if (info.recognizer) for (const sel of WITH_VIEW) if (has(obj, sel)) add(sel, true);
+    if (LOOSE.test(name)) for (const m of info.methods) if (m.kind === "-" && m.argc === 0 && m.owner === name && !/^(hash|description|debugDescription|superclass|class)$/.test(m.sel) && !DENY.test(m.sel) && !NOT_GETTER.test(m.sel) && !/[\^]|block/.test(m.ret)) add(m.sel, false);
     for (const m of info.methods) if (m.kind === "-" && m.argc === 0 && m.ret !== "void" && !/[\^]|block/.test(m.ret) && !/^(NSObject|NSProxy)$/.test(m.owner || "") && VALUE_RE.test(m.sel) && !NOT_GETTER.test(m.sel) && !DENY.test(m.sel) && (!m.owner || !SKIP_CLASS.test(m.owner) || info.recognizer)) add(m.sel, false);
   } catch (e) { oops("getters " + name, e); }
   const prio = g => /translation|velocity|location|force|pressure|position|progress|delta|slid|value|stage|intensity/i.test(g.sel) ? 0 : 1;
@@ -246,13 +249,54 @@ function wrapper(label) {
     return result;
   };
 }
+// ---- the button events: what the recognizer is handed, read with care and logged only when it changes ----
+const QUIET = { "SBCaptureHardwareButton._captureButtonGestureRecognizerAction:": 1 };   // fires with every change; counted, not logged
+const lastBody = {};
+function members(v) {                             // the objects inside a set/array argument (at most 4), else [v]
+  try { if (isObj(v) && /Set|Array/.test(clsName(v)) && has(v, "allObjects")) { const a = send(v, "allObjects"); if (Array.isArray(a)) return a.slice(0, 4); } } catch (e) { }
+  return [v];
+}
+function detail(v, deep) {                        // a value with every own getter for the LOOSE classes; one level of nested objects
+  if (!isObj(v)) return describe(v, false);
+  const n = clsName(v); if (!LOOSE.test(n) && !/Touch|Press|Slide|Recognizer/.test(n)) return n;
+  const parts = [];
+  try {
+    const info = classInfo(n, v); if (!info.seen && reportsLeft > 0) { reportsLeft--; report(n, v, true); }
+    if (info.recognizer) { const s = Number(send(v, "state")); parts.push("state=" + s + "(" + (STATES[s] || "?") + ")"); }
+    for (const g of gettersFor(n, v).slice(0, 24)) {
+      try { const r = g.view ? send(v, g.sel, null) : send(v, g.sel); parts.push(g.sel.replace(/:$/, "") + "=" + (deep > 0 && isObj(r) && (LOOSE.test(clsName(r)) || /Touch|Press/.test(clsName(r))) ? detail(r, deep - 1) : describe(r, false))); } catch (e) { parts.push(g.sel + "=!"); }
+    }
+  } catch (e) { oops("detail " + n, e); }
+  return n + (parts.length ? "{" + parts.join(" ") + "}" : "");
+}
+function evWrapper(label) {
+  return (self, orig, ...args) => {
+    if (busy || !cfg.logging || !cfg.active) return orig();
+    try {
+      counts[label] = (counts[label] || 0) + 1;
+      if (cfg.events) {
+        const edge = /Began|Ended|Cancelled/.test(label), k = allow(label, edge);
+        if (k) {
+          busy = true;
+          try {
+            const skipped = k.skipped; k.skipped = 0;
+            const body = "self=" + detail(self, 0) + " a0=[" + members(args[0]).map(x => detail(x, 1)).join(", ") + "] a1=" + detail(args[1], 1);
+            if (edge || body !== lastBody[label]) { lastBody[label] = body; raw("CCP " + stamp() + " " + context() + " | [" + label + "]" + (skipped ? " (+" + skipped + " skipped)" : "") + " " + body); }
+          } finally { busy = false; }
+        }
+      }
+    } catch (e) { oops("event " + label, e); }
+    return orig();
+  };
+}
 const hooked = {};
 function install(cname, sel) {                    // true if the hook is in; never throws
   const key = cname + " " + sel; if (key in hooked) return hooked[key];
   let ok = false;
-  try { ok = !!hook(cname, sel, wrapper(cname + "." + sel)); } catch (e) { oops("hook " + key, e); }
+  try { const lab = cname + "." + sel; ok = !!hook(cname, sel, /^_UIAbstractDynamicButtonGestureRecognizer\./.test(lab) ? evWrapper(lab) : QUIET[lab] ? quiet(lab) : wrapper(lab)); } catch (e) { oops("hook " + key, e); }
   return hooked[key] = ok;
 }
+function quiet(label) { const full = wrapper(label); return (self, orig, ...args) => { if (!cfg.events) return full(self, orig, ...args); counts[label] = (counts[label] || 0) + 1; return orig(); }; }
 function tryHooks(cname, sels, why) {
   const c = cls(cname), yes = [], no = [];
   if (!c) { say("hooks", cname + " does not exist"); return yes; }
