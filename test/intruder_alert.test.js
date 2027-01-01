@@ -393,6 +393,19 @@ check("http sends without blocks and appends wait=true for discord", () => {
     assert.ok(!r.detail.includes("secrettoken"));
 });
 
+check("discord success is recognised from the real reply shape (type first)", () => {
+    const ctx = boot({ __install: () => installHttp({ reply: '{"type":0,"content":"ZiPhone: 0 wrong passcode attempt(s) at' }) });
+    const r = sent(ctx);
+    assert.strictEqual(r.ok, true, r.detail);
+});
+
+check("override silent names the missing piece when the session is unavailable", () => {
+    const ctx = boot({ iaAlarm: true, __install: () => { installAlarm({}); delete global.__classes.AVAudioSession; } });
+    const r = run("alarm", ctx, { override: true });
+    assert.strictEqual(r.ok, true, r.detail);
+    assert.ok(/AVAudioSession class missing/.test(r.detail), r.detail);
+});
+
 check("http reports failure when the server sends nothing back", () => {
     const ctx = boot({ __install: () => installHttp({ noReply: true }) });
     const r = sent(ctx);

@@ -127,8 +127,12 @@ IA.effects.register({
         var audioNote = "silent switch respected";
         alarmState.sess = 0; alarmState.prevCat = 0;
         if (cfg.override) {
-            var sess = IA.util.clsMsg("AVAudioSession", "sharedInstance");
-            if (IA.util.isPtr(sess) && IA.util.responds(sess, "setCategory:error:") && IA.util.responds(sess, "category")) {
+            var scls = IA.util.cls("AVAudioSession");
+            var sess = IA.util.isPtr(scls) ? IA.util.msgMain(scls, "sharedInstance") : 0;
+            if (!IA.util.isPtr(scls)) audioNote = "silent override unavailable (AVAudioSession class missing)";
+            else if (!IA.util.isPtr(sess)) audioNote = "silent override unavailable (sharedInstance returned nothing)";
+            else if (!IA.util.responds(sess, "setCategory:error:") || !IA.util.responds(sess, "category")) audioNote = "silent override unavailable (session lacks setCategory:error: or category)";
+            else {
                 var prev = IA.util.msgMain(sess, "category");
                 if (IA.util.isPtr(prev)) IA.util.msgMain(prev, "retain");
                 IA.util.msgMain(sess, "setCategory:error:", IA.util.ns("AVAudioSessionCategoryPlayback"), 0);
@@ -136,7 +140,7 @@ IA.effects.register({
                 var nowCat = IA.util.str(IA.util.msgMain(sess, "category"), 40);
                 if (nowCat === "AVAudioSessionCategoryPlayback") { alarmState.sess = sess; alarmState.prevCat = prev; audioNote = "silent switch overridden (playback session)"; }
                 else audioNote = "silent override FAILED (category is " + (nowCat || "unknown") + ")";
-            } else audioNote = "silent override unavailable (no AVAudioSession)";
+            }
         }
         IA.util.msgMain(player, "setNumberOfLoops:", 1000);
         IA.util.msgMain(player, "prepareToPlay");

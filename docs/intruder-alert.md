@@ -111,3 +111,12 @@ a phone. It is back with the review's fixes: every on/off is read back from
 `torchMode` and a mismatch is reported as a failure, a newer run or disarming cancels
 older blink callbacks so they cannot relight it, the final off is retried, and the log
 says so if the light cannot be confirmed off.
+
+## Device findings (0.5.0 log)
+
+- Discord delivery works: the webhook posted and replied with a message object
+  (`{"type":0,"content":...}`). 0.5.0 wrongly marked it FAIL because it expected
+  `{"id"` first; 0.5.1 accepts the real reply.
+- Flashlight: `torchMode` read back as on. Haptic and alarm returned ok.
+- Override silent: the log said `no AVAudioSession`; 0.5.1 reads the session on the
+  main thread and names exactly which step is missing.
