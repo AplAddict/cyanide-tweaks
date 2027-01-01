@@ -6,14 +6,20 @@ Add this source on the phone:
 
 `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/repotweaks.json`
 
-The only package right now is **Source Ping**. It writes a log line on Apply and does not call SpringBoard. Use it to prove the source works before adding tweaks that change the Home Screen.
+Packages:
+
+- **Source Ping** writes a log line on Apply and does not call SpringBoard. Use it to prove the source works.
+- **Passcode Probe** is a read-only diagnostic. It lists the selectors behind the failed-passcode counter.
+- **Intruder Alert** watches that counter and notifies you. See `docs/intruder-alert.md` for what is verified on device and what is not.
 
 ## Add a tweak
 
 1. Put a script in `tweaks/`.
 2. Add an entry to `repotweaks.json`. `id`, `name`, and an HTTPS `scriptURL` are required.
 3. Run `python3 scripts/validate_repo.py`.
-4. Push `main`. Refresh the source in Cyanide, then install the package.
+4. For Intruder Alert, edit `src/intruder_alert/` and run `python3 scripts/build_intruder_alert.py`. Do not edit `tweaks/intruder_alert.js` directly.
+5. Run `node test/intruder_alert.test.js`.
+6. Push `main`. Refresh the source in Cyanide, then install the package.
 
 Settings rows come from comment lines in the script:
 

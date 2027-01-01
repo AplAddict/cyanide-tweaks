@@ -1,0 +1,7 @@
+// @param: switch | iaPopup | Full-screen warning | false
+// @param: text | iaPopupText | Warning text | WRONG PASSCODE
+// @param: number | iaPopupSeconds | Warning duration (seconds) | 4
+// @param: switch | iaFlash | Screen flash + haptic | false
+// @param: switch | iaWiggle | Icons dance | false
+// @param: number | iaWiggleSeconds | Dance duration (seconds) | 8
+// @param: switch | iaSound | Alert haptic | false
