@@ -45,7 +45,7 @@ Not verified on device, and why:
 
 ## Settings
 
-31 rows in one flat list. Cyanide's `@param` format has no section headers, so the
+38 rows in one flat list. Cyanide's `@param` format has no section headers, so the
 emoji prefix is the grouping, in this order: 🔧 General, 🚨 Reaction, 📋 Clipboard,
 🌐 network channels, 🧪 Advanced. Labels are short because Cyanide truncates long
 ones (sliders at about 10 characters); the build rejects longer labels.
@@ -53,8 +53,20 @@ ones (sliders at about 10 characters); the build rejects longer labels.
 - **Channels turn on by themselves.** Fill in a channel's URL, topic or token and
   it is active; leave it blank and it is off. A half-filled channel is reported
   in the log instead of being ignored. The Cyanide log channel is always on.
-- **Reactions** are the only on-device effects: haptic buzz (up to 10 pulses) and
-  flashlight blink (1-10 s, always ends off).
+- **Reactions** are the only on-device effects: haptic buzz (up to 10 pulses),
+  flashlight blink (1-10 s, always ends off) and a loud alarm (1-60 s).
+- **Thresholds.** Three sliders choose the wrong-attempt number that triggers
+  each part: *Alert at* (log and network channels), *React at* (haptic, flashlight)
+  and *Alarm at* (the alarm, default 3). The attempt that reaches a reaction or
+  alarm threshold always gets through the alert cooldown. Reactions never fire
+  on a correct unlock, and the test alert ignores thresholds.
+- **Loud alarm.** Plays a sound file through AVAudioPlayer with a playback audio
+  session, looped and stopped after the chosen seconds. It uses *Alarm file path*
+  if set, otherwise the first of three system sounds that exists. `r_msg2` cannot
+  pass a float, so it cannot set the volume; *Alarm max vol* instead steps the
+  hardware volume up 16 times through `SBVolumeControl.increaseVolume` when that
+  selector exists, and the log says when it does not. None of this has run on a
+  phone yet.
 - **Sliders** have explicit ranges and are rounded to whole numbers. `number`
   params are not used: Cyanide renders them as a 0-1 slider.
 - **Advanced** holds the check interval, the alert cooldown, and the two selector

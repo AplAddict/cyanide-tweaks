@@ -69,3 +69,62 @@ IA.effects.register({
     },
     stop: function () { if (torchState.dev && torchState.on) torchSet(torchState.dev, 0); }
 });
+
+var alarmState = { player: 0, timer: null };
+var ALARM_FALLBACKS = [
+    "/System/Library/Audio/UISounds/alarm.caf",
+    "/System/Library/Audio/UISounds/low_power.caf",
+    "/System/Library/Audio/UISounds/sms-received1.caf"
+];
+
+function alarmStop() {
+    if (alarmState.player) { IA.util.msgMain(alarmState.player, "stop"); IA.util.msgMain(alarmState.player, "release"); }
+    alarmState.player = 0;
+}
+
+IA.effects.register({
+    id: "alarm", label: "Loud alarm", maxSeconds: 60,
+    run: function (ev, cfg) {
+        if (alarmState.player) return { ok: false, detail: "alarm already playing" };
+        var fm = IA.util.clsMsg("NSFileManager", "defaultManager");
+        if (!IA.util.isPtr(fm)) return { ok: false, detail: "NSFileManager missing" };
+        var paths = (cfg.file ? [cfg.file] : []).concat(ALARM_FALLBACKS), path = "";
+        for (var i = 0; i < paths.length; i++) {
+            if (IA.util.num(IA.util.msg(fm, "fileExistsAtPath:", IA.util.ns(paths[i])))) { path = paths[i]; break; }
+        }
+        if (!path) return { ok: false, detail: "no sound file found (tried " + paths.length + "); set Alarm file path" };
+        var url = IA.util.clsMsg("NSURL", "fileURLWithPath:", IA.util.ns(path));
+        if (!IA.util.isPtr(url)) return { ok: false, detail: "could not build a file URL" };
+        var pcls = IA.util.cls("AVAudioPlayer");
+        if (!IA.util.isPtr(pcls)) return { ok: false, detail: "AVAudioPlayer missing" };
+        var player = IA.util.msgMain(IA.util.msgMain(pcls, "alloc"), "initWithContentsOfURL:error:", url, 0);
+        if (!IA.util.isPtr(player)) return { ok: false, detail: "AVAudioPlayer could not open " + path };
+        var missing = probe(player, ["prepareToPlay", "setNumberOfLoops:", "play", "stop"]);
+        if (missing.length) return { ok: false, detail: "player lacks " + missing.join(", ") };
+        // Playback category plays through the silent switch. Failure here is reported, not fatal.
+        var sessionNote = "session not set";
+        var sess = IA.util.clsMsg("AVAudioSession", "sharedInstance");
+        if (IA.util.isPtr(sess) && IA.util.responds(sess, "setCategory:error:")) {
+            IA.util.msgMain(sess, "setCategory:error:", IA.util.ns("AVAudioSessionCategoryPlayback"), 0);
+            IA.util.msgMain(sess, "setActive:error:", 1, 0);
+            sessionNote = "playback session";
+        }
+        // r_msg2 cannot pass a float, so setVolume: is out of reach; step the hardware volume instead.
+        var volNote = "volume unchanged";
+        if (cfg.maxVolume) {
+            var vc = IA.util.clsMsg("SBVolumeControl", "sharedInstance");
+            if (IA.util.isPtr(vc) && IA.util.responds(vc, "increaseVolume")) {
+                for (var v = 0; v < 16; v++) IA.util.msgMain(vc, "increaseVolume");
+                volNote = "volume stepped up 16x";
+            } else volNote = "volume unchanged (no SBVolumeControl.increaseVolume)";
+        }
+        IA.util.msgMain(player, "setNumberOfLoops:", 1000);
+        IA.util.msgMain(player, "prepareToPlay");
+        if (!IA.util.num(IA.util.msgMain(player, "play"))) { IA.util.msgMain(player, "release"); return { ok: false, detail: "play returned NO for " + path }; }
+        alarmState.player = player;
+        var secs = Math.max(1, Math.min(cfg.seconds || 10, 60));
+        setTimeout(alarmStop, secs * 1000);
+        return { ok: true, detail: "playing " + path + " for " + secs + "s; " + sessionNote + "; " + volNote };
+    },
+    stop: function () { alarmStop(); }
+});

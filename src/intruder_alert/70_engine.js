@@ -17,6 +17,7 @@ IA.engine.dispatch = function (ev) {
         var ch = IA.channels.list[i];
         var cc = cfg.channels[ch.id];
         if (!cc || !cc.enabled) continue;
+        if (ch.id !== "log" && ev.trigger === "failed-attempt" && ev.failedAttemptCount < cfg.alertAfter) continue;
         var res;
         try { res = ch.send(ev, cc, { config: cfg }); }
         catch (e) { res = { ok: false, detail: String(e && e.message || e) }; }
@@ -27,6 +28,13 @@ IA.engine.dispatch = function (ev) {
         var ef = IA.effects.list[j];
         var ec = cfg.effects[ef.id];
         if (!ec || !ec.enabled) continue;
+        // Reactions answer a wrong attempt, never a correct unlock (counter-reset).
+        if (ev.trigger === "counter-reset") { IA.util.say("effect " + ef.id + " skipped: counter reset is not an attack"); continue; }
+        var need = ef.id === "alarm" ? cfg.alarmAfter : cfg.reactAfter;
+        if (ev.trigger !== "test" && ev.trigger !== "device-blocked" && ev.failedAttemptCount < need) {
+            IA.util.say("effect " + ef.id + " waits for attempt " + need + " (now " + ev.failedAttemptCount + ")");
+            continue;
+        }
         try {
             var effectResult = ef.run(ev, ec, { config: cfg });
             if (!effectResult || !effectResult.ok) IA.util.say("effect " + ef.id + " failed: " + (effectResult && effectResult.detail || "no result"));
@@ -47,13 +55,22 @@ IA.engine.tick = function () {
     IA.engine.lastCount = reading.count;
     if (prev === null) return;                       // first sample establishes baseline, never alerts
     if (reading.count === prev) return;
+    var c = IA.config.current;
     var kind = null;
     if (reading.count > prev) kind = "failed-attempt";
-    else if (reading.count === 0 && IA.config.current.resetAlert) kind = "counter-reset";
-    if (reading.blocked && IA.config.current.blockedAlert) kind = "device-blocked";
+    else if (reading.count === 0 && c.resetAlert && prev >= c.alertAfter) kind = "counter-reset";
+    if (reading.blocked && c.blockedAlert) kind = "device-blocked";
     if (!kind) return;
+    // Escalation: the attempt that reaches a reaction or alarm threshold always gets through the cooldown.
+    var crossing = kind === "failed-attempt" && (reading.count === c.reactAfter || reading.count === c.alarmAfter);
+    var anyReaction = false;
+    for (var q = 0; q < IA.effects.list.length; q++) { var qe = c.effects[IA.effects.list[q].id]; if (qe && qe.enabled) anyReaction = true; }
+    if (kind === "failed-attempt" && reading.count < c.alertAfter && !(anyReaction && crossing)) {
+        IA.util.say("attempt " + reading.count + " is below the alert threshold (" + c.alertAfter + ")");
+        return;
+    }
     var now = Date.now();
-    if (kind === "failed-attempt" && (now - IA.engine.lastFireAt) < IA.config.current.cooldownSeconds * 1000) {
+    if (kind === "failed-attempt" && (now - IA.engine.lastFireAt) < c.cooldownSeconds * 1000 && !(anyReaction && crossing)) {
         IA.util.say("suppressed by cooldown (" + reading.count + " attempts)");
         return;
     }

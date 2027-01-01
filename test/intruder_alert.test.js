@@ -256,6 +256,120 @@ check("torch is never left on: last scheduled step writes mode 0", () => {
     assert.strictEqual(modes[modes.length - 1], "0x0" === modes[modes.length - 1] ? "0x0" : 0);
 });
 
+
+function installAlarm(opts) {
+    opts = opts || {};
+    const put = global.__heap.put;
+    const exists = opts.exists || ["/System/Library/Audio/UISounds/alarm.caf"];
+    const fm = put({ kind: "FM", responds: ["fileExistsAtPath:"], handlers: { "fileExistsAtPath:": (p) => exists.indexOf(global.__heap.get(p).str) !== -1 ? "0x1" : "0x0" } });
+    global.__classes.NSFileManager = { __ptr: put({ cls: "NSFileManager", responds: ["defaultManager"], handlers: { "defaultManager": () => fm } }) };
+    global.__classes.NSURL = { __ptr: put({ cls: "NSURL", responds: ["fileURLWithPath:"], handlers: { "fileURLWithPath:": () => put({ kind: "URL" }) } }) };
+    const player = put({ kind: "Player", responds: opts.playerResponds || ["prepareToPlay", "setNumberOfLoops:", "play", "stop"],
+        handlers: { "play": () => opts.playFails ? "0x0" : "0x1" } });
+    const raw = put({ kind: "PlayerRaw", responds: ["initWithContentsOfURL:error:"], handlers: { "initWithContentsOfURL:error:": () => opts.openFails ? 0 : player } });
+    global.__classes.AVAudioPlayer = { __ptr: put({ cls: "AVAudioPlayer", responds: ["alloc"], handlers: { "alloc": () => raw } }) };
+    const sess = put({ kind: "Sess", responds: ["setCategory:error:", "setActive:error:"], handlers: {} });
+    global.__classes.AVAudioSession = { __ptr: put({ cls: "AVAudioSession", responds: ["sharedInstance"], handlers: { "sharedInstance": () => sess } }) };
+    if (opts.volume) {
+        const vc = put({ kind: "VC", responds: ["increaseVolume"], handlers: {} });
+        global.__classes.SBVolumeControl = { __ptr: put({ cls: "SBVolumeControl", responds: ["sharedInstance"], handlers: { "sharedInstance": () => vc } }) };
+    }
+}
+function run(name, ctx, cfg) { return ctx.IA.effects.get(name).run({}, cfg || {}, {}); }
+
+check("alarm fails honestly when no sound file exists", () => {
+    const ctx = boot({ iaAlarm: true, __install: () => installAlarm({ exists: [] }) });
+    const r = run("alarm", ctx);
+    assert.strictEqual(r.ok, false);
+    assert.ok(/no sound file/.test(r.detail), r.detail);
+});
+
+check("alarm prefers the user's file, plays it, and is time-capped", () => {
+    const ctx = boot({ iaAlarm: true, __install: () => installAlarm({ exists: ["/var/mobile/mine.m4a", "/System/Library/Audio/UISounds/alarm.caf"], volume: true }) });
+    const before = global.calls.length;
+    const r = run("alarm", ctx, { file: "/var/mobile/mine.m4a", seconds: 9999, maxVolume: true });
+    assert.strictEqual(r.ok, true, r.detail);
+    assert.ok(r.detail.includes("/var/mobile/mine.m4a") && /60s/.test(r.detail), r.detail);
+    assert.ok(/stepped up 16x/.test(r.detail), r.detail);
+    const c = global.calls.slice(before);
+    assert.strictEqual(c.filter(k => k.sel === "increaseVolume").length, 16);
+    assert.ok(c.some(k => k.sel === "play"));
+    assert.ok(c.filter(k => k.timeout !== undefined).every(k => k.timeout <= 60000));
+});
+
+check("alarm does not claim success when play fails, and does not stack", () => {
+    let ctx = boot({ iaAlarm: true, __install: () => installAlarm({ playFails: true }) });
+    let r = run("alarm", ctx);
+    assert.strictEqual(r.ok, false); assert.ok(/play returned NO/.test(r.detail), r.detail);
+    ctx = boot({ iaAlarm: true, __install: () => installAlarm({ openFails: true }) });
+    r = run("alarm", ctx); assert.ok(/could not open/.test(r.detail), r.detail);
+    ctx = boot({ iaAlarm: true, __install: () => installAlarm({}) });
+    assert.strictEqual(run("alarm", ctx).ok, true);
+    assert.ok(/already playing/.test(run("alarm", ctx).detail));
+});
+
+check("alarm reports when volume cannot be raised", () => {
+    const ctx = boot({ iaAlarm: true, __install: () => installAlarm({}) });
+    const r = run("alarm", ctx, { maxVolume: true });
+    assert.ok(/volume unchanged/.test(r.detail), r.detail);
+});
+
+function bootTick(globals) {
+    const ctx = boot(globals);
+    const timer = global.calls.filter(c => c.timer).pop().timer;
+    return { ctx, timer, logs: () => global.calls.filter(c => c.log).map(c => c.log).join("\n") };
+}
+
+check("alert threshold: attempts below it are not alerted, the one that reaches it is", () => {
+    const { ctx, timer, logs } = bootTick({ iaAlertAfter: 3, iaCooldown: 0 });
+    ctx.dev.setFails(0); timer.fn();
+    ctx.dev.setFails(1); timer.fn();
+    ctx.dev.setFails(2); timer.fn();
+    assert.ok(!logs().includes("event #1"), logs());
+    assert.ok(logs().includes("below the alert threshold (3)"), logs());
+    ctx.dev.setFails(3); timer.fn();
+    assert.ok(logs().includes("event #1 (failed-attempt, count 3)"), logs());
+});
+
+check("reset alert only follows an alerted streak", () => {
+    const { ctx, timer, logs } = bootTick({ iaAlertAfter: 3, iaResetAlert: true });
+    ctx.dev.setFails(0); timer.fn();
+    ctx.dev.setFails(1); timer.fn();
+    ctx.dev.setFails(0); timer.fn();
+    assert.ok(!logs().includes("counter-reset"), logs());
+});
+
+check("alarm waits for its own threshold, and it gets through the cooldown", () => {
+    const { ctx, timer, logs } = bootTick({ iaAlarm: true, iaAlarmAfter: 3, iaCooldown: 30, __install: installAlarm });
+    ctx.dev.setFails(0); timer.fn();
+    ctx.dev.setFails(1); timer.fn();   // event, alarm waits
+    assert.ok(logs().includes("effect alarm waits for attempt 3 (now 1)"), logs());
+    ctx.dev.setFails(2); timer.fn();   // inside cooldown
+    assert.ok(logs().includes("suppressed by cooldown (2 attempts)"), logs());
+    ctx.dev.setFails(3); timer.fn();   // crossing: bypasses cooldown
+    assert.ok(/effect alarm returned ok/.test(logs()), logs());
+    assert.ok(logs().includes("event #2 (failed-attempt, count 3)"), logs());
+});
+
+check("reactions never run on a correct unlock", () => {
+    const { ctx, timer, logs } = bootTick({ iaHaptic: true, iaReactAfter: 1, __install: installHaptic });
+    ctx.dev.setFails(0); timer.fn();
+    ctx.dev.setFails(1); timer.fn();
+    ctx.dev.setFails(0); timer.fn();
+    assert.ok(logs().includes("effect haptic skipped: counter reset is not an attack"), logs());
+});
+
+check("test alert bypasses thresholds", () => {
+    const { logs } = bootTick({ iaAlarm: true, iaAlarmAfter: 10, iaTestOnApply: true, __install: installAlarm });
+    assert.ok(/effect alarm returned ok/.test(logs()), logs());
+});
+
+check("thresholds outside 1-10 refuse to arm", () => {
+    boot({ iaAlarmAfter: 0 });
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(logs.includes("alarm threshold must be 1-10"), logs);
+});
+
 check("secrets never reach the log even when a channel fails", () => {
     boot({ iaTelegramToken: "123456:ABCDEFghijklmnopqrstuvwxyz0123456789", iaTelegramChat: "42", iaTestOnApply: true });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
@@ -267,7 +381,7 @@ check("settings injected as lexical globals (let/const) are still read", () => {
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("effects on: haptic, torch"), logs);
     assert.ok(global.calls.some(c => c.timer && c.timer.ms === 500), logs);
-    assert.ok(/settings read 3\/31/.test(logs), logs);
+    assert.ok(/settings read 3\/38/.test(logs), logs);
 });
 
 check("log lists raw switch values without exposing text settings", () => {
@@ -303,7 +417,7 @@ check("settings list is grouped, ordered, and compact", () => {
         last = g;
     }
     assert.strictEqual(new Set(labels).size, labels.length, "duplicate labels");
-    assert.ok(params.length <= 36, "too many settings: " + params.length);
+    assert.ok(params.length <= 40, "too many settings: " + params.length);
     for (const p of params) assert.ok([...p[2]].length <= (p[0].endsWith("slider") ? 12 : 24), "label too long for the row: " + p[2]);
     for (const p of params) if (p[0].endsWith("slider")) assert.ok(/^\d+-\d+$/.test(p[4]), "slider without range: " + p[2]);
     assert.ok(!/@param: number/.test(SCRIPT), "number params render as a 0-1 slider on device");

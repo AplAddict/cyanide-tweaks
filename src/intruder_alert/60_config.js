@@ -5,6 +5,9 @@ IA.config.defaults = function () {
         masterEnabled: true,
         pollMs: 1000,
         cooldownSeconds: 30,
+        alertAfter: 1,
+        reactAfter: 1,
+        alarmAfter: 3,
         resetAlert: true,
         blockedAlert: true,
         location: { enabled: false },
@@ -53,6 +56,8 @@ IA.config.validate = function (cfg) {
     var problems = [];
     if (cfg.pollMs < 250 || cfg.pollMs > 60000) problems.push("poll interval must be 250-60000 ms");
     if (cfg.cooldownSeconds < 0 || cfg.cooldownSeconds > 3600) problems.push("cooldown must be 0-3600 s");
+    var th = [["alertAfter", "alert"], ["reactAfter", "react"], ["alarmAfter", "alarm"]];
+    for (var t = 0; t < th.length; t++) if (!(cfg[th[t][0]] >= 1 && cfg[th[t][0]] <= 10)) problems.push(th[t][1] + " threshold must be 1-10");
     for (var i = 0; i < IA.channels.list.length; i++) {
         var ch = IA.channels.list[i];
         var cc = (cfg.channels && cfg.channels[ch.id]) || {};
@@ -73,5 +78,5 @@ IA.config.summary = function (cfg) {
         var ec = cfg.effects[IA.effects.list[j].id];
         if (ec && ec.enabled) effectsOn.push(IA.effects.list[j].id);
     }
-    return "channels on: " + (on.join(", ") || "none") + "; effects on: " + (effectsOn.join(", ") || "none") + "; poll " + cfg.pollMs + "ms; cooldown " + cfg.cooldownSeconds + "s; settings read " + cfg.paramsSeen + "/" + cfg.paramsTotal;
+    return "channels on: " + (on.join(", ") || "none") + "; effects on: " + (effectsOn.join(", ") || "none") + "; poll " + cfg.pollMs + "ms; cooldown " + cfg.cooldownSeconds + "s; alert at " + cfg.alertAfter + ", react at " + cfg.reactAfter + ", alarm at " + cfg.alarmAfter + "; settings read " + cfg.paramsSeen + "/" + cfg.paramsTotal;
 };

@@ -3,11 +3,18 @@ iaEnabled masterEnabled
 iaTestOnApply testOnApply
 iaTemplate messageTemplate
 iaLocation location.enabled
+iaAlertAfter alertAfter int
 iaResetAlert resetAlert
 iaBlockedAlert blockedAlert
+iaReactAfter reactAfter int
 iaHaptic effects.haptic.enabled
 iaTorch effects.torch.enabled
 iaTorchSeconds effects.torch.seconds int
+iaAlarm effects.alarm.enabled
+iaAlarmAfter alarmAfter int
+iaAlarmSeconds effects.alarm.seconds int
+iaAlarmMax effects.alarm.maxVolume
+iaAlarmFile effects.alarm.file
 iaClipboard channels.clipboard.enabled
 iaDiscordUrl channels.discord.url
 iaNtfyTopic channels.ntfy.topic
