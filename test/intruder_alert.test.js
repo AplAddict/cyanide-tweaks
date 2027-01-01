@@ -184,16 +184,76 @@ check("a valid pushover config arms", () => {
     assert.ok(logs.includes("detector ready"), logs);
 });
 
-check("icon dance is time-capped and targets the icon controller", () => {
-    const ctx = boot({ iaWiggle: true, iaWiggleSeconds: 9999, iaTestOnApply: true });
-    assert.ok(ctx.IA.effects.get("iconwiggle").maxSeconds === 60, "effect cap missing");
-    const iconPtr = global.__heap.put({ cls: "SBIconController", responds: ["sharedInstance"], handlers: {} });
-    global.__classes.SBIconController = { __ptr: iconPtr };
+function installHaptic(opts) {
+    opts = opts || {};
+    const put = global.__heap.put;
+    const gen = put({ kind: "Gen", responds: opts.genResponds || ["prepare", "notificationOccurred:"], handlers: {} });
+    const raw = put({ kind: "GenRaw", responds: ["init"], handlers: { "init": () => gen } });
+    global.__classes.UINotificationFeedbackGenerator = { __ptr: put({ cls: "UINotificationFeedbackGenerator", responds: ["alloc"], handlers: { "alloc": () => raw } }) };
+}
+function installTorch(opts) {
+    opts = opts || {};
+    const put = global.__heap.put;
+    const dev = put({ kind: "Cam", responds: opts.responds || ["hasTorch", "lockForConfiguration:", "setTorchMode:", "unlockForConfiguration"],
+        handlers: { "hasTorch": () => opts.noTorch ? "0x0" : "0x1", "lockForConfiguration:": () => opts.lockFails ? "0x0" : "0x1" } });
+    global.__classes.AVCaptureDevice = { __ptr: put({ cls: "AVCaptureDevice", responds: ["defaultDeviceWithMediaType:"], handlers: { "defaultDeviceWithMediaType:": () => dev } }) };
+}
+
+check("haptic reports missing class instead of claiming success", () => {
+    const ctx = boot({ iaHaptic: true });
+    const r = ctx.IA.effects.get("haptic").run({}, {}, {});
+    assert.strictEqual(r.ok, false);
+    assert.ok(/missing/.test(r.detail), r.detail);
+});
+
+check("haptic sends integer-only pulses, capped at 10", () => {
+    const ctx = boot({ iaHaptic: true, __install: installHaptic });
     const before = global.calls.length;
-    const direct = ctx.IA.effects.get("iconwiggle").run({}, { seconds: 9999 }, {});
-    assert.strictEqual(direct.detail, "no icon list view");
-    assert.ok(global.calls.slice(before).some(c => c.sel === "sharedInstance" && c.receiver === iconPtr));
-    assert.ok(global.calls.filter(c => c.timeout).every(c => c.timeout <= 60000));
+    const r = ctx.IA.effects.get("haptic").run({}, { pulses: 999 }, {});
+    assert.strictEqual(r.ok, true, r.detail);
+    assert.ok(/10 error pulses/.test(r.detail), r.detail);
+    assert.ok(global.calls.some(c => c.sel === "prepare"), JSON.stringify(global.calls.slice(before)));
+    assert.strictEqual(global.calls.slice(before).filter(c => c.timeout !== undefined).length, 10);
+});
+
+check("haptic refuses a generator that lacks a selector", () => {
+    const ctx = boot({ iaHaptic: true, __install: () => installHaptic({ genResponds: ["prepare"] }) });
+    const r = ctx.IA.effects.get("haptic").run({}, {}, {});
+    assert.strictEqual(r.ok, false);
+    assert.ok(r.detail.includes("notificationOccurred:"), r.detail);
+});
+
+check("torch fails honestly when the camera cannot be locked or has no torch", () => {
+    let ctx = boot({ iaTorch: true, __install: () => installTorch({ noTorch: true }) });
+    assert.ok(/no torch/.test(ctx.IA.effects.get("torch").run({}, {}, {}).detail));
+    ctx = boot({ iaTorch: true, __install: () => installTorch({ lockFails: true }) });
+    const r = ctx.IA.effects.get("torch").run({}, {}, {});
+    assert.strictEqual(r.ok, false);
+    assert.ok(/lock/.test(r.detail), r.detail);
+    ctx = boot({ iaTorch: true, __install: () => installTorch({ responds: ["hasTorch"] }) });
+    assert.ok(/lacks/.test(ctx.IA.effects.get("torch").run({}, {}, {}).detail));
+});
+
+check("torch blinks for a capped time and ends off", () => {
+    const ctx = boot({ iaTorch: true, __install: installTorch });
+    const r = ctx.IA.effects.get("torch").run({}, { seconds: 9999 }, {});
+    assert.strictEqual(r.ok, true, r.detail);
+    assert.ok(/10s/.test(r.detail), r.detail);
+    // time-capped: 20 scheduled steps, none later than 10 s
+    const t = global.calls.filter(c => c.timeout).map(c => c.timeout);
+    assert.strictEqual(t.length, 20);
+    assert.ok(Math.max(...t) <= 10000, String(Math.max(...t)));
+});
+
+check("torch is never left on: last scheduled step writes mode 0", () => {
+    const ctx = boot({ iaTorch: true, __install: installTorch });
+    // capture scheduled callbacks so the sequence can be replayed
+    const fns = []; global.setTimeout = (fn, ms) => { fns.push({ fn, ms }); return {}; };
+    ctx.IA.effects.get("torch").run({}, { seconds: 2 }, {});
+    fns.sort((a, b) => a.ms - b.ms).forEach(f => f.fn());
+    const modes = global.calls.filter(c => c.sel === "setTorchMode:").map(c => c.args[0]);
+    assert.strictEqual(modes[0], 1);
+    assert.strictEqual(modes[modes.length - 1], "0x0" === modes[modes.length - 1] ? "0x0" : 0);
 });
 
 check("secrets never reach the log even when a channel fails", () => {
@@ -203,32 +263,32 @@ check("secrets never reach the log even when a channel fails", () => {
 });
 
 check("settings injected as lexical globals (let/const) are still read", () => {
-    boot({ __lexical: true, iaPopup: true, iaFlash: true, iaPollMs: 500 });
+    boot({ __lexical: true, iaHaptic: true, iaTorch: true, iaPollMs: 500 });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("effects on: popup, flash"), logs);
+    assert.ok(logs.includes("effects on: haptic, torch"), logs);
     assert.ok(global.calls.some(c => c.timer && c.timer.ms === 500), logs);
-    assert.ok(/settings read 3\/34/.test(logs), logs);
+    assert.ok(/settings read 3\/31/.test(logs), logs);
 });
 
 check("log lists raw switch values without exposing text settings", () => {
-    boot({ iaPopup: true, iaDiscordUrl: "https://discord.com/api/webhooks/1/SECRETTOKEN" });
+    boot({ iaHaptic: true, iaDiscordUrl: "https://discord.com/api/webhooks/1/SECRETTOKEN" });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(/switches: .*Popup=true:boolean/.test(logs), logs);
+    assert.ok(/switches: .*Haptic=true:boolean/.test(logs), logs);
     assert.ok(!logs.includes("SECRETTOKEN"), logs);
 });
 
 check("armed log shows which effects were loaded from settings", () => {
-    boot({ iaPopup: true, iaFlash: true, iaWiggle: true });
+    boot({ iaHaptic: true, iaTorch: true });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("effects on: popup, flash, iconwiggle"), logs);
+    assert.ok(logs.includes("effects on: haptic, torch"), logs);
 });
 
 check("effect failures are visible in the log", () => {
-    const ctx = boot({ iaPopup: true });
-    ctx.IA.effects.get("popup").run = () => ({ ok: false, detail: "no window" });
+    const ctx = boot({ iaHaptic: true });
+    ctx.IA.effects.get("haptic").run = () => ({ ok: false, detail: "no window" });
     ctx.IA.engine.testFire();
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("effect popup failed: no window"), logs);
+    assert.ok(logs.includes("effect haptic failed: no window"), logs);
 });
 
 check("settings list is grouped, ordered, and compact", () => {

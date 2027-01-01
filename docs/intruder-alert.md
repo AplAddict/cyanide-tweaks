@@ -33,16 +33,19 @@ Not verified on device, and why:
 - **Location.** `CLLocationManager.location` returns a cached fix, but reading
   the coordinate struct through `r_msg2` is unconfirmed. Included off by
   default; the log says exactly what failed.
-- **On-device reactions** (warning overlay, flash with haptic, icon dance). They use
-  only main-thread calls and are time-capped, but no effect has been run on a
-  phone yet. Try them one at a time.
+- **On-device reactions** (haptic buzz, flashlight blink). Run on a phone in
+  0.2.3, the old overlay, flash and icon-dance effects returned success and drew
+  nothing: they needed a view frame, and `r_msg2` cannot pass a `CGRect` or a
+  `CGFloat`. They were removed. The two that remain use only object pointers,
+  integers and BOOLs, check each selector before calling it, and return failure
+  when a step fails. Neither has been confirmed to work on a phone yet.
 - **HMAC signing.** CommonCrypto is C, not Objective-C, so it is unreachable.
   The signing hook is `IA.crypto.nativeHMAC`; until it exists, nothing is
   signed and the payload says so.
 
 ## Settings
 
-34 rows in one flat list. Cyanide's `@param` format has no section headers, so the
+31 rows in one flat list. Cyanide's `@param` format has no section headers, so the
 emoji prefix is the grouping, in this order: 🔧 General, 🚨 Reaction, 📋 Clipboard,
 🌐 network channels, 🧪 Advanced. Labels are short because Cyanide truncates long
 ones (sliders at about 10 characters); the build rejects longer labels.
@@ -50,8 +53,8 @@ ones (sliders at about 10 characters); the build rejects longer labels.
 - **Channels turn on by themselves.** Fill in a channel's URL, topic or token and
   it is active; leave it blank and it is off. A half-filled channel is reported
   in the log instead of being ignored. The Cyanide log channel is always on.
-- **Reactions** are the only on-device effects: full-screen warning, screen flash
-  with haptic, icons dance. Each is time-capped (60 s at most).
+- **Reactions** are the only on-device effects: haptic buzz (up to 10 pulses) and
+  flashlight blink (1-10 s, always ends off).
 - **Sliders** have explicit ranges and are rounded to whole numbers. `number`
   params are not used: Cyanide renders them as a 0-1 slider.
 - **Advanced** holds the check interval, the alert cooldown, and the two selector

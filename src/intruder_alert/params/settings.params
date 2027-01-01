@@ -5,12 +5,9 @@
 // @param: switch | iaLocation | 🔧 Include location | false
 // @param: switch | iaResetAlert | 🔧 Alert on reset | true
 // @param: switch | iaBlockedAlert | 🔧 Alert on lockout | true
-// @param: switch | iaPopup | 🚨 Full-screen warning | false
-// @param: text | iaPopupText | 🚨 Warning text | WRONG PASSCODE
-// @param: slider | iaPopupSeconds | 🚨 Warn secs | 4 | 1-30
-// @param: switch | iaFlash | 🚨 Flash + haptic | false
-// @param: switch | iaWiggle | 🚨 Icons dance | false
-// @param: slider | iaWiggleSeconds | 🚨 Dance secs | 8 | 1-60
+// @param: switch | iaHaptic | 🚨 Haptic buzz | false
+// @param: switch | iaTorch | 🚨 Flashlight blink | false
+// @param: slider | iaTorchSeconds | 🚨 Blink secs | 3 | 1-10
 // @param: switch | iaClipboard | 📋 Copy to clipboard | false
 // @param: text | iaDiscordUrl | 🌐 Discord URL | 
 // @param: text | iaNtfyTopic | 🌐 ntfy topic | 

@@ -1,81 +1,71 @@
 // 93_effects.js — on-device reactions. Owner: EFFECTS lane.
-// All UIKit/CoreAnimation work goes through msgMain. Every effect is bounded:
-// it records what it changed and stop() puts it back. Nothing persists.
+//
+// Cyanide's JS runtime only offers r_msg2 / r_msg2_main with four integer-register
+// arguments. A CGRect, CGFloat or any other by-value struct/double cannot be passed,
+// so anything that needs a view frame (an overlay, a flash, a moving icon) cannot be
+// built from JS. 0.1.x-0.2.x shipped such effects; they "returned ok" while drawing
+// nothing. The reactions below use only object pointers, integers and BOOLs.
+// A reaction reports ok only when every step it can observe succeeded; whether the
+// phone actually buzzed or lit up is still something only the person holding it can tell.
 
-function frontWindow() {
-    var app = IA.util.clsMsg("UIApplication", "sharedApplication");
-    var scene = IA.util.msg(app, "connectedScenes");
-    var wins = IA.util.msgMain(app, "windows");
-    var n = IA.util.num(IA.util.msg(wins, "count"));
-    var best = 0, bestLevel = -1e9;
-    for (var i = 0; i < n && i < 12; i++) {
-        var w = IA.util.msg(wins, "objectAtIndex:", i);
-        var lvl = IA.util.num(IA.util.msg(w, "windowLevel"));
-        if (IA.util.num(IA.util.msg(w, "isHidden")) === 0 && lvl >= bestLevel) { best = w; bestLevel = lvl; }
-    }
-    return best;
+function probe(target, selectors) {
+    var missing = [];
+    for (var i = 0; i < selectors.length; i++) if (!IA.util.responds(target, selectors[i])) missing.push(selectors[i]);
+    return missing;
 }
 
 IA.effects.register({
-    id: "popup", label: "Full-screen warning", maxSeconds: 30,
+    id: "haptic", label: "Haptic buzz", maxSeconds: 10,
     run: function (ev, cfg) {
-        var win = frontWindow();
-        if (!IA.util.isPtr(win)) return { ok: false, detail: "no window" };
-        var bounds = IA.util.msgMain(win, "bounds"); // struct; used only to size via the window itself
-        var view = IA.util.msgMain(IA.util.msgMain(IA.util.cls("UIView"), "alloc"), "initWithFrame:", bounds);
-        var color = IA.util.msg(IA.util.cls("UIColor"), cfg.colorSel || "systemRedColor");
-        IA.util.msgMain(view, "setBackgroundColor:", color);
-        IA.util.msgMain(view, "setAlpha:", 0);
-        IA.util.msgMain(win, "addSubview:", view);
-        IA.util.msgMain(IA.util.cls("UIView"), "animateWithDuration:", 0.25);
-        var label = IA.util.msgMain(IA.util.msgMain(IA.util.cls("UILabel"), "alloc"), "initWithFrame:", bounds);
-        IA.util.msgMain(label, "setText:", IA.util.ns(cfg.text || "WRONG PASSCODE"));
-        IA.util.msgMain(label, "setTextAlignment:", 1);
-        IA.util.msgMain(view, "addSubview:", label);
-        IA.util.msgMain(view, "setAlpha:", 1);
-        var secs = Math.min(cfg.seconds || 4, 30);
-        setTimeout(function () { IA.util.msgMain(view, "removeFromSuperview"); }, secs * 1000);
-        return { ok: true, detail: "shown " + secs + "s" };
-    },
-    stop: function () {}
-});
-
-IA.effects.register({
-    id: "flash", label: "Screen flash + haptic", maxSeconds: 10,
-    run: function (ev, cfg) {
-        var win = frontWindow();
-        if (IA.util.isPtr(win)) {
-            var prev = IA.util.msg(win, "backgroundColor");
-            var color = IA.util.msg(IA.util.cls("UIColor"), "whiteColor");
-            IA.util.msgMain(win, "setBackgroundColor:", color);
-            setTimeout(function () { IA.util.msgMain(win, "setBackgroundColor:", prev); }, Math.min((cfg.ms || 400), 3000));
+        var cls = IA.util.cls("UINotificationFeedbackGenerator");
+        if (!IA.util.isPtr(cls)) return { ok: false, detail: "UINotificationFeedbackGenerator missing" };
+        var gen = IA.util.msgMain(IA.util.msgMain(cls, "alloc"), "init");
+        if (!IA.util.isPtr(gen)) return { ok: false, detail: "generator alloc/init returned nothing" };
+        var missing = probe(gen, ["prepare", "notificationOccurred:"]);
+        if (missing.length) return { ok: false, detail: "generator lacks " + missing.join(", ") };
+        IA.util.msgMain(gen, "prepare");
+        var pulses = Math.max(1, Math.min(cfg.pulses || 3, 10));
+        for (var i = 0; i < pulses; i++) {
+            (function (n) {
+                setTimeout(function () { IA.util.msgMain(gen, "notificationOccurred:", 2); }, n * 400);
+            })(i);
         }
-        // haptic: UINotificationFeedbackGenerator needs no delegate
-        var gen = IA.util.msgMain(IA.util.clsMsg("UINotificationFeedbackGenerator", "alloc"), "init");
-        if (IA.util.isPtr(gen)) { IA.util.msgMain(gen, "prepare"); IA.util.msgMain(gen, "notificationOccurred:", cfg.haptic || 2); }
-        return { ok: true, detail: "flashed" };
+        return { ok: true, detail: pulses + " error pulses queued" };
     },
     stop: function () {}
 });
 
+var torchState = { dev: 0, on: false };
+function torchSet(dev, mode) {
+    var locked = IA.util.num(IA.util.msgMain(dev, "lockForConfiguration:", 0));
+    if (!locked) return false;
+    IA.util.msgMain(dev, "setTorchMode:", mode);
+    IA.util.msgMain(dev, "unlockForConfiguration");
+    torchState.on = mode === 1;
+    return true;
+}
+
 IA.effects.register({
-    id: "iconwiggle", label: "Icons dance", maxSeconds: 60,
+    id: "torch", label: "Flashlight blink", maxSeconds: 10,
     run: function (ev, cfg) {
-        // Reuses the same layer animation approach as community floating-icons tweaks.
-        var ctrl = IA.util.clsMsg("SBIconController", "sharedInstance");
-        var mgr = IA.util.msg(ctrl, "iconManager");
-        var root = IA.util.msg(mgr, "rootFolderController") || IA.util.msg(mgr, "_rootFolderController");
-        var folder = IA.util.msgMain(root, "rootFolderView") || IA.util.msgMain(root, "folderView");
-        var list = IA.util.msgMain(folder, "dockListView") || IA.util.msg(mgr, "dockListView");
-        if (!IA.util.isPtr(list)) return { ok: false, detail: "no icon list view" };
-        var layer = IA.util.msgMain(list, "layer");
-        var anim = IA.util.msg(IA.util.cls("CABasicAnimation"), "animationWithKeyPath:", IA.util.ns("transform.rotation.z"));
-        IA.util.msg(anim, "setAutoreverses:", 1);
-        IA.util.msg(anim, "setRepeatCount:", 12);
-        IA.util.msgMain(layer, "addAnimation:forKey:", anim, IA.util.ns("IAWiggle"));
-        var secs = Math.min(cfg.seconds || 8, 60);
-        setTimeout(function () { IA.util.msgMain(layer, "removeAnimationForKey:", IA.util.ns("IAWiggle")); }, secs * 1000);
-        return { ok: true, detail: "wiggling " + secs + "s" };
+        var cls = IA.util.cls("AVCaptureDevice");
+        if (!IA.util.isPtr(cls)) return { ok: false, detail: "AVCaptureDevice missing" };
+        var dev = IA.util.msgMain(cls, "defaultDeviceWithMediaType:", IA.util.ns("vide"));
+        if (!IA.util.isPtr(dev)) return { ok: false, detail: "no camera device" };
+        var missing = probe(dev, ["hasTorch", "lockForConfiguration:", "setTorchMode:", "unlockForConfiguration"]);
+        if (missing.length) return { ok: false, detail: "camera device lacks " + missing.join(", ") };
+        if (!IA.util.num(IA.util.msgMain(dev, "hasTorch"))) return { ok: false, detail: "device reports no torch" };
+        var secs = Math.max(1, Math.min(cfg.seconds || 3, 10));
+        if (!torchSet(dev, 1)) return { ok: false, detail: "could not lock the camera device for configuration" };
+        torchState.dev = dev;
+        var steps = secs * 2;
+        for (var i = 1; i <= steps; i++) {
+            (function (n) {
+                setTimeout(function () { torchSet(dev, (n % 2 === 0 && n < steps) ? 1 : 0); }, n * 500);
+            })(i);
+        }
+        // last step (n == steps) always writes 0, so the torch is never left on.
+        return { ok: true, detail: "torch on, blinking for " + secs + "s" };
     },
-    stop: function () {}
+    stop: function () { if (torchState.dev && torchState.on) torchSet(torchState.dev, 0); }
 });
