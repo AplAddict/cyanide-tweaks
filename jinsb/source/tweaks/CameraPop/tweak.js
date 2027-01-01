@@ -1,4 +1,4 @@
-// Camera Pop 0.5.1 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
+// Camera Pop 0.6.0 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
 //
 // Camera Control replaces PullOver's always-visible handle. Default ("Clicks"): double click it and your recent apps (or
 // favorites) pop out at the right edge; each single click moves the highlight on; hold a click to open the highlighted app
@@ -14,7 +14,7 @@
 // What is known and what is not: docs/camera-pop.md. The tweak logs one line at start and errors only; every line starts
 // with "[CameraPop]".
 
-const VERSION = "0.5.1";
+const VERSION = "0.6.0";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
@@ -226,13 +226,20 @@ function edgeSides() { const v = pref("edge"); return v === "Right" ? ["R"] : v 
 function syncEdge() {
   if (!ui || !ui.edges) return 0;
   const sides = pop || open || closing || blocked() ? [] : edgeSides();
-  const hold = clamp(num("edgeHold", 0.35), 0.2, 1.5);
+  const hold = clamp(num("edgeHold", 0.35), 0.2, 1.5), inApp = !!frontApp;
+  // In an app the hold is watched by a recognizer of the system gesture layer, which takes no touches from the app. On the
+  // Home Screen it is a strip of our own: that is where the system layer was not needed.
   for (const e of ui.edges) {
-    e.view.setHidden_(!sides.includes(e.side));
+    e.view.setHidden_(inApp || !sides.includes(e.side));
     if (e.hold !== hold) { e.hold = hold; e.g.setMinimumPressDuration_(hold); }
   }
+  if (ui.sys) {
+    const wanted = inApp && sides.length > 0;
+    if (ui.sys.on !== wanted) { ui.sys.on = wanted; ui.sys.g.setEnabled_(wanted); }
+    if (ui.sys.hold !== hold) { ui.sys.hold = hold; ui.sys.g.setMinimumPressDuration_(hold); }
+  }
   if (!sides.length) edge = null;
-  return sides.length;
+  return inApp ? 0 : sides.length;
 }
 function syncWindow() {
   if (!ui) return;
@@ -488,6 +495,7 @@ hooked(TARGET, ACTION, (self, orig, recognizer) => {
 function touched(name, r) {
   if (name === BACKDROP) return closeAll();
   if (name.startsWith(ICON_TAP)) return tappedIcon(Number(name.slice(ICON_TAP.length)), r);
+  if (name === EDGE + "S") return heldInApp(r);
   if (name.startsWith(EDGE)) return heldEdge(name.slice(EDGE.length) === "L" ? "L" : "R", r);
 }
 function tappedIcon(i, r) {
@@ -499,23 +507,49 @@ function tappedIcon(i, r) {
   openApp(app);
 }
 // Hold at the edge, then pull inward: the same menu comes out on that side. Letting go leaves it there to tap an icon.
-function heldEdge(side, r) {
+function holdBegan(side, x, y, where) {
+  edge = { side, x0: x, done: false };
+  L("edge hold", side, "at", Math.round(x), Math.round(y), where, "front:", frontApp || "Home Screen");
+  tick();
+}
+function holdMoved(side, state, x, y) {
+  if (!edge || edge.side !== side) return;
+  if (state >= 3) { edge = null; return; }
+  if (state !== 2 || edge.done) return;
+  if ((side === "R" ? edge.x0 - x : x - edge.x0) < PULL) return;
+  edge.done = true;
+  if (showPopup(side === "R" ? 1 : -1, y)) armMenuTimer();
+}
+function heldEdge(side, r) {                                 // the strip of our own, on the Home Screen
   const state = r.state();
   if (state === 1) {
     if (pop || open || closing || blocked() || !edgeSides().includes(side)) { edge = null; return; }
     const at = r.call("locationInView:", ui.window);
-    edge = { side, x0: Number(at[0]), done: false };
-    L("edge hold", side, "at", Math.round(at[0]), Math.round(at[1]), "front:", frontApp || "Home Screen");
-    tick();
-    return;
+    return holdBegan(side, Number(at[0]), Number(at[1]), "strip");
   }
-  if (!edge || edge.side !== side) return;
+  if (!edge) return;
+  const at = state === 2 ? r.call("locationInView:", ui.window) : [0, 0];
+  holdMoved(side, state, Number(at[0]), Number(at[1]));
+}
+let looked = 0;
+function heldInApp(r) {                                      // a still hold anywhere; only one that begins at a chosen edge counts
+  const state = r.state();
+  if (state === 1) {
+    edge = null;
+    if (pop || open || closing || blocked() || !frontApp) return;
+    const at = r.call("locationInView:", r.view()), x = Number(at[0]), y = Number(at[1]);
+    const side = x <= EDGE_W ? "L" : x >= W - EDGE_W ? "R" : null;
+    if (!side || !edgeSides().includes(side) || y < H * EDGE_TOP || y > H * EDGE_BOTTOM) {
+      if (looked++ < 3) L("hold in an app at", Math.round(x), Math.round(y), "is not at a chosen edge (screen", Math.round(W), "x", Math.round(H) + ")");
+      return;
+    }
+    return holdBegan(side, x, y, "system");
+  }
+  if (!edge) return;
   if (state >= 3) { edge = null; return; }
   if (state !== 2 || edge.done) return;
-  const at = r.call("locationInView:", ui.window), x = Number(at[0]);
-  if ((side === "R" ? edge.x0 - x : x - edge.x0) < PULL) return;
-  edge.done = true;
-  if (showPopup(side === "R" ? 1 : -1, Number(at[1]))) armMenuTimer();
+  const at = r.call("locationInView:", r.view());
+  holdMoved(edge.side, state, Number(at[0]), Number(at[1]));
 }
 
 // ---- window ----
@@ -533,6 +567,21 @@ function layout() {
   ui.spinner.call("setCenter:", [travel() / 2, height / 2]);
   ui.symbol.call("setFrame:", [travel() / 2 - 60, height / 2 - 120, 120, 120]);
   ui.message.call("setFrame:", [16, height / 2 + 20, travel() - 32, 80]);
+}
+// A recognizer of the system gesture layer (the one the keyboard swipes of jinsb's ClipLog use) sees touches in every app and takes
+// none from them: it does not cancel or delay them, and it begins only after a hold that has hardly moved.
+function makeSystemHold() {
+  try {
+    const manager = cls("_UISystemGestureManager");
+    if (!has(manager, "sharedInstance")) return L("no system gesture manager: the edge hold works on the Home Screen only");
+    const g = make("UILongPressGestureRecognizer").call("initWithTarget:action:", ui.target, ACTION);
+    g.setName_(EDGE + "S");
+    g.setCancelsTouchesInView_(false); g.setDelaysTouchesBegan_(false); g.setDelaysTouchesEnded_(false);
+    g.setAllowableMovement_(14);
+    g.setEnabled_(false);
+    manager.sharedInstance().call("addGestureRecognizer:toDisplayWithIdentity:", g, cls("UIScreen").mainScreen().displayIdentity());
+    ui.sys = { g, on: false, hold: 0 };
+  } catch (e) { L("system gesture", String(e)); }
 }
 function build() {
   if (ui) return;
@@ -565,6 +614,7 @@ function build() {
   ui.backdrop.call("setAlpha:", 0);
   gesture("UITapGestureRecognizer", BACKDROP, ui.backdrop);
   window.addSubview_(ui.backdrop);
+  makeSystemHold();
 
   ui.slider = make("SBFTouchPassThroughView").call("initWithFrame:", [0, 0, W, H]);
   window.addSubview_(ui.slider);

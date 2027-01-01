@@ -36,7 +36,7 @@ function makeWorld(opts) {
     return self;
   }
   const frontState = { app: opts.front === undefined ? "com.apple.mobilesms.other" : opts.front };
-  const world = { calls, logs, hooks, prefs, state: { locked: false, orient: 1, call: false }, hosted: [], launched: [], windowHidden: [], presenters: [] };
+  const world = { calls, logs, hooks, prefs, state: { locked: false, orient: 1, call: false }, hosted: [], launched: [], systemAdded: [], windowHidden: [], presenters: [] };
   const sceneFor = app => fake("scene:" + app, {
     isValid: true, contentState: 2, contentState_: 2,
     settings: () => fake("settings", { isForeground: false, mutableCopy: () => fake("msettings") }),
@@ -58,6 +58,7 @@ function makeWorld(opts) {
     SBKeyboardFocusTarget: fake("SBKeyboardFocusTarget", { "targetForFBScene:": () => fake("focustarget") }),
     UIColor: fake("UIColor", { __responds: ["x"] }),
     SBFTouchPassThroughWindow: fake("SBFTouchPassThroughWindowClass", { alloc: () => fake("SBFTouchPassThroughWindowAlloc", { "initWithWindowScene:role:debugName:": () => { const w = fake("window", { "setHidden:": v => { world.windowHidden.push(!!v); } }); world.window = w; return w; } }) }),
+    _UISystemGestureManager: opts.noSystem ? null : fake("_UISystemGestureManagerClass", { __responds: ["sharedInstance"], sharedInstance: () => fake("sysmgr", { "addGestureRecognizer:toDisplayWithIdentity:": (g, id) => { world.systemAdded.push(g); } }) }),
     SBCaptureHardwareButton: opts.noButton ? null : fake("SBCaptureHardwareButtonClass", {
       alloc: () => fake("targetobj"),
       _shortMethodDescription: () => "- (void)_captureButtonGestureRecognizerAction:(id)a;"
@@ -141,7 +142,7 @@ const holdOpen = (w, n) => { w.press(1, K(n)); w.advance(0.9); w.press(3, K(n));
 
 // ---- package ----
 check("package has the requested id, version and credits", () => {
-  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.5.1");
+  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.6.0");
   for (const w of ["PullOver Pro", "Jond_ie", "c1d3r", "GPL-3.0"]) assert.ok(PKG.description.includes(w) || PKG.author.includes(w), w);
   assert.ok(fs.existsSync(path.join(DIR, "LICENSE")) && /GNU GENERAL PUBLIC LICENSE/.test(fs.readFileSync(path.join(DIR, "LICENSE"), "utf8")));
   assert.ok(/GPL-3\.0/.test(SRC.slice(0, 1200)) && /c1d3r/.test(SRC.slice(0, 1200)) && /Jond_ie/.test(SRC.slice(0, 1200)));
@@ -157,9 +158,9 @@ check("no slide, diagnostics or self-test code or settings are left", () => {
 check("starts with nothing on screen, hooks the Camera Control action and logs one line", () => {
   const w = makeWorld({});
   assert.ok(w.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"] && w.hooks["SpringBoard frontDisplayDidChange:"]);
-  assert.deepStrictEqual(w.logs, ["[CameraPop] ready 0.5.1"]);
+  assert.deepStrictEqual(w.logs, ["[CameraPop] ready 0.6.0"]);
   assert.ok(!w.windowHidden.includes(false), "window was shown at start");
-  assert.deepStrictEqual(w.recognizers.map(r => r.name), ["camerapop-edge:L", "camerapop-edge:R", "camerapop-backdrop"], "the backdrop and the two (hidden) edge strips");
+  assert.deepStrictEqual(w.recognizers.map(r => r.name), ["camerapop-edge:L", "camerapop-edge:R", "camerapop-backdrop", "camerapop-edge:S"], "the backdrop, the two (hidden) edge strips and the system hold");
 });
 check("a missing class or a failing hook is logged, not thrown", () => {
   const w = makeWorld({ noButton: true });
@@ -169,7 +170,7 @@ check("a missing class or a failing hook is logged, not thrown", () => {
 });
 check("a normal session logs nothing beyond the start line", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1); tap(w, 10, 1); holdOpen(w, 50); w.advance(2);
-  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready 0.5.1"], w.logs.join(" || "));   // (the fake has no keyboard focus method)
+  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready 0.6.0"], w.logs.join(" || "));   // (the fake has no keyboard focus method)
 });
 
 // ---- pass-through ----
@@ -319,28 +320,28 @@ check("edge hold is off by default: nothing is on screen, no strip takes touches
   assert.strictEqual(w.touch("camerapop-edge:R", 1, 430), 0); w.touch("camerapop-edge:R", 2, 380); assert.ok(!w.visible());
 });
 check("edge hold on the right: a hold does nothing, a pull inward brings the menu out at the right, letting go leaves it", () => {
-  const w = makeWorld({ prefs: { edge: "Right" } }); assert.ok(w.visible(), "the window is there for the strip");
+  const w = makeWorld({ front: null, prefs: { edge: "Right" } }); assert.ok(w.visible(), "the window is there for the strip");
   w.touch("camerapop-edge:R", 1, 432); w.touch("camerapop-edge:R", 2, 425); assert.deepStrictEqual(popupAt(w), []);
   w.touch("camerapop-edge:R", 2, 390); assert.deepStrictEqual(popupAt(w), [W - 72]);
   w.touch("camerapop-edge:R", 2, 300); w.touch("camerapop-edge:R", 3, 300); w.advance(2); assert.strictEqual(popupAt(w).length, 1, "shown once"); assert.ok(w.visible());
   w.touch("camerapop-icon:1", 3); w.advance(1); assert.strictEqual(w.presenters.length, 1); assert.ok(w.presenters[0].app !== "com.apple.camera");
 });
 check("the edge strips run along both sides, nearly the whole height, and the menu comes out at the height of the finger", () => {
-  const w = makeWorld({ prefs: { edge: "Both" } });
+  const w = makeWorld({ front: null, prefs: { edge: "Both" } });
   const strips = w.frames().filter(f => f[2] === 48).sort((a, b) => a[0] - b[0]);
   assert.deepStrictEqual(strips.map(f => f[0]), [0, W - 48]); assert.ok(strips.every(f => f[1] <= H * 0.06 && f[1] + f[3] >= H * 0.94), JSON.stringify(strips));
   for (const [y, want] of [[150, 70], [500, 500 - 145], [900, H - 70 - 290]]) {
-    const v = makeWorld({ prefs: { edge: "Right" } }); v.touch("camerapop-edge:R", 1, 430, y); v.touch("camerapop-edge:R", 2, 380, y);
+    const v = makeWorld({ front: null, prefs: { edge: "Right" } }); v.touch("camerapop-edge:R", 1, 430, y); v.touch("camerapop-edge:R", 2, 380, y);
     assert.deepStrictEqual(popupY(v), [want], "finger at " + y);
   }
   const c = makeWorld({}); openMenu(c); assert.ok(Math.abs(popupY(c)[0] - (H * 0.66 - 145)) < 0.01, "Camera Control keeps its place");
 });
 check("edge hold on the left brings the same menu out at the left", () => {
-  const w = makeWorld({ prefs: { edge: "Left" } });
+  const w = makeWorld({ front: null, prefs: { edge: "Left" } });
   w.touch("camerapop-edge:L", 1, 6); w.touch("camerapop-edge:L", 2, 60); assert.deepStrictEqual(popupAt(w), [0]);
 });
 check("edge hold: let go before the pull, or cancelled, shows nothing; the menu is one at a time", () => {
-  const w = makeWorld({ prefs: { edge: "Both" } });
+  const w = makeWorld({ front: null, prefs: { edge: "Both" } });
   w.touch("camerapop-edge:R", 1, 432); w.touch("camerapop-edge:R", 2, 410); w.touch("camerapop-edge:R", 3, 410); w.touch("camerapop-edge:R", 2, 300); assert.deepStrictEqual(popupAt(w), []);
   w.touch("camerapop-edge:L", 1, 6); w.touch("camerapop-edge:L", 4, 90); w.touch("camerapop-edge:L", 2, 90); assert.deepStrictEqual(popupAt(w), []);
   w.touch("camerapop-edge:R", 1, 432); w.touch("camerapop-edge:R", 2, 380); w.touch("camerapop-edge:R", 3, 380);
@@ -349,16 +350,61 @@ check("edge hold: let go before the pull, or cancelled, shows nothing; the menu 
 check("edge hold is left alone when locked, landscape, in a call or with Camera in front", () => {
   for (const [label, opts, setup] of [["locked", {}, w => { w.state.locked = true; }], ["call", {}, w => { w.state.call = true; }], ["camera", { front: "com.apple.camera" }, null]]) {
     const w = makeWorld(Object.assign({ prefs: { edge: "Right" } }, opts)); if (setup) setup(w);
-    w.touch("camerapop-edge:R", 1, 432); w.touch("camerapop-edge:R", 2, 380); assert.deepStrictEqual(popupAt(w), [], label);
+    w.touch("camerapop-edge:S", 1, 432); w.touch("camerapop-edge:S", 2, 380); assert.deepStrictEqual(popupAt(w), [], label);
   }
-  const w = makeWorld({ prefs: { edge: "Right" } }); w.state.orient = 3; w.hooks["SBWallpaperController activeInterfaceOrientationDidChangeToOrientation:willAnimateWithDuration:fromOrientation:"]("s", () => {}, 3);
+  const w = makeWorld({ front: null, prefs: { edge: "Right" } }); w.state.orient = 3; w.hooks["SBWallpaperController activeInterfaceOrientationDidChangeToOrientation:willAnimateWithDuration:fromOrientation:"]("s", () => {}, 3);
   assert.ok(!w.visible(), "no strip in landscape"); w.touch("camerapop-edge:R", 1, 432); w.touch("camerapop-edge:R", 2, 380); assert.deepStrictEqual(popupAt(w), []);
 });
 check("turning the edge setting on and off, or the tweak off, takes the strips away", () => {
-  const w = makeWorld({}); assert.ok(!w.visible());
+  const w = makeWorld({ front: null }); assert.ok(!w.visible());
   w.prefs.edge = "Right"; w.onPrefs(); assert.ok(w.visible());
   w.prefs.edge = "Off"; w.onPrefs(); assert.ok(!w.visible());
   w.prefs.edge = "Right"; w.onPrefs(); w.onSwitch(false); assert.ok(!w.visible());
+});
+
+// ---- the edge hold inside an app (the system gesture layer) ----
+const sysOn = w => { const c = w.calls.filter(x => x.obj.startsWith("recognizer:UILongPress") && x.sel === "setEnabled:"); return c.length ? c[c.length - 1].args[0] : null; };
+check("the system hold is added once, takes nothing from the app, and is off until the setting is on", () => {
+  const w = makeWorld({}); assert.strictEqual(w.systemAdded.length, 1);
+  const c = w.calls.filter(x => x.obj.startsWith("recognizer:UILongPress"));
+  for (const sel of ["setCancelsTouchesInView:", "setDelaysTouchesBegan:", "setDelaysTouchesEnded:"]) assert.ok(c.some(x => x.sel === sel && x.args[0] === false), sel);
+  assert.ok(c.some(x => x.sel === "setAllowableMovement:" && x.args[0] <= 20), "a still hold only");
+  assert.strictEqual(sysOn(w), false); assert.ok(!w.visible(), "no window of ours");
+  w.prefs.edge = "Right"; w.onPrefs(); assert.strictEqual(sysOn(w), true); assert.ok(!w.visible(), "still no window: nothing of ours takes touches in an app");
+  w.prefs.edge = "Off"; w.onPrefs(); assert.strictEqual(sysOn(w), false);
+});
+check("in an app: a hold at the right edge, then a pull inward, brings the menu out there at the height of the finger", () => {
+  const w = makeWorld({ prefs: { edge: "Right" } });
+  assert.strictEqual(w.touch("camerapop-edge:S", 1, 430, 520), 0, "never reaches iOS"); w.touch("camerapop-edge:S", 2, 420, 520); assert.deepStrictEqual(popupAt(w), []);
+  w.touch("camerapop-edge:S", 2, 370, 540); assert.deepStrictEqual(popupAt(w), [W - 72]); assert.deepStrictEqual(popupY(w), [540 - 145]);
+  w.touch("camerapop-edge:S", 2, 300, 540); w.touch("camerapop-edge:S", 3, 300, 540); assert.strictEqual(popupAt(w).length, 1, "once"); assert.ok(w.visible());
+  w.touch("camerapop-icon:0", 3); w.advance(1); assert.strictEqual(w.presenters.length, 1);
+});
+check("in an app: the left edge brings it out on the left; a hold elsewhere, or at an edge not chosen, does nothing and logs at most three lines", () => {
+  const w = makeWorld({ prefs: { edge: "Left" } });
+  w.touch("camerapop-edge:S", 1, 8, 400); w.touch("camerapop-edge:S", 2, 70, 400); assert.deepStrictEqual(popupAt(w), [0]);
+  const v = makeWorld({ prefs: { edge: "Left" } });
+  for (const x of [220, 430, 200, 100, 215]) { v.touch("camerapop-edge:S", 1, x, 400); v.touch("camerapop-edge:S", 2, x - 200, 400); v.touch("camerapop-edge:S", 3, x, 400); }
+  assert.deepStrictEqual(popupAt(v), []); assert.strictEqual(v.logs.filter(l => l.includes("not at a chosen edge")).length, 3);
+  const u = makeWorld({ prefs: { edge: "Right" } }); u.touch("camerapop-edge:S", 1, 430, 20); u.touch("camerapop-edge:S", 2, 330, 20); assert.deepStrictEqual(popupAt(u), [], "too high on the screen");
+});
+check("in an app: pulling before the hold is recognized, a cancelled hold and a hold that stays still show nothing", () => {
+  const w = makeWorld({ prefs: { edge: "Right" } });
+  w.touch("camerapop-edge:S", 2, 300, 400); assert.deepStrictEqual(popupAt(w), []);
+  w.touch("camerapop-edge:S", 1, 430, 400); w.touch("camerapop-edge:S", 4, 430, 400); w.touch("camerapop-edge:S", 2, 300, 400); assert.deepStrictEqual(popupAt(w), []);
+  w.touch("camerapop-edge:S", 1, 430, 400); w.touch("camerapop-edge:S", 2, 428, 400); w.touch("camerapop-edge:S", 3, 428, 400); assert.deepStrictEqual(popupAt(w), []);
+});
+check("on the Home Screen the system hold stands down (the strip takes it); switching between them follows the front app", () => {
+  const w = makeWorld({ front: null, prefs: { edge: "Right" } });
+  assert.strictEqual(sysOn(w), false); assert.ok(w.visible(), "strip on the Home Screen");
+  w.touch("camerapop-edge:S", 1, 430, 400); w.touch("camerapop-edge:S", 2, 330, 400); assert.deepStrictEqual(popupAt(w), []);
+  w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, { __responds: ["bundleIdentifier"], bundleIdentifier: () => "com.apple.mobilesafari", call: () => true, respondsToSelector: () => true });
+  assert.strictEqual(sysOn(w), true); assert.ok(!w.visible(), "no strip in an app");
+});
+check("no system gesture manager: one log line, the Home Screen strip still works", () => {
+  const w = makeWorld({ noSystem: true, front: null, prefs: { edge: "Right" } });
+  assert.ok(w.hasLog("no system gesture manager")); assert.ok(w.visible());
+  w.touch("camerapop-edge:R", 1, 430, 400); w.touch("camerapop-edge:R", 2, 380, 400); assert.strictEqual(popupAt(w).length, 1);
 });
 
 console.log(process.exitCode ? "FAILED" : "camerapop: " + passed + " checks passed");

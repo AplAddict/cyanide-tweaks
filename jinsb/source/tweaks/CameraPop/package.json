@@ -1,7 +1,7 @@
 {
   "id": "izip.camera-pop",
   "name": "Camera Pop",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r (Will Smillie). GPL-3.0",
   "section": "System",
   "only": "bar",
@@ -91,7 +91,7 @@
     },
     {
       "key": "edge",
-      "title": "Hold at the screen edge, then pull inward, to bring out the menu at the height of your finger (takes touches in a strip at that edge)",
+      "title": "Hold at the screen edge, then pull inward, to bring out the menu at the height of your finger",
       "kind": "choice",
       "default": "Off",
       "options": [

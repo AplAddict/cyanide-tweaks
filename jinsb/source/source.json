@@ -1,4 +1,5 @@
 {
-  "name": "IZIP Tweaks",
-  "description": "Intruder Alert: reacts when someone enters a wrong passcode. Camera Pop (experimental): Camera Control opens your recent apps as a PullOver-style overlay."
+  "name": "IZIP Repo",
+  "description": "Intruder Alert: reacts when someone enters a wrong passcode. Camera Pop (experimental): Camera Control and the screen edge open your recent apps as a PullOver-style overlay.",
+  "icon": "icon.png"
 }
