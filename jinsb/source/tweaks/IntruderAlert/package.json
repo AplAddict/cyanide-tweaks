@@ -1,7 +1,7 @@
 {
   "id": "izip.intruder-alert",
   "name": "Intruder Alert",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "author": "IZIP",
   "section": "Security",
   "description": "Alerts you (Discord, ntfy, webhook, alarm, flashlight, haptic, dancing keypad, location) when someone enters a wrong passcode.",
@@ -161,7 +161,7 @@
     },
     {
       "kind": "note",
-      "title": "A channel is on when its URL is filled in. Wrong attempts are read from SBFMobileKeyBag once a second; nothing runs while the tweak is off."
+      "title": "A channel is on when its URL is filled in. Wrong attempts are read from SBFMobileKeyBag once a second (every 0.4 s while the keypad dance is on); nothing runs while the tweak is off."
     }
   ]
 }

@@ -1,34 +1,65 @@
-// Intruder Alert for jinsb. Reads SBFMobileKeyBag.state.failedAttemptCount once a second.
-const VERSION = "1.1.0";
-let on = true, last = -1, lastFire = 0, stopPoll = null, booted = false;
+// Intruder Alert for jinsb. Reads SBFMobileKeyBag.state.failedAttemptCount on a timer.
+// jinsb hands NSString, NSNumber, NSArray and NSDictionary results over as plain JavaScript values, so no message can be
+// chained onto them; only other objects (NSURL, NSData, a view, ...) are handles. Switch settings arrive as true/false or 1/0.
+const VERSION = "1.1.1";
+let on = true, last = -1, lastFire = 0, stopPoll = null, pollEvery = 0, maxAttempts = 0, readFailed = false, slowLogged = 0;
 const fx = { gen: 0, torch: null, player: null, session: null, prevCat: null, haptic: null, loc: null };
 
 const bool = k => { const v = pref(k); return v === true || v === 1 || v === "true" || v === "1"; };
 const num = (k, d) => { const v = Number(pref(k)); return isFinite(v) && pref(k) !== "" && pref(k) != null ? v : d; };
 const str = k => { const v = pref(k); return v == null ? "" : String(v).trim(); };
 const say = s => log("[IntruderAlert] " + s);
+const scrub = e => String(e).replace(/https?:\/\/\S*/gi, "<url>");      // a webhook URL must never reach the log, even inside an error text
 
 // JSON with every non-ASCII character as \uXXXX so emoji survive any string bridge.
 const ascii = v => JSON.stringify(v).replace(/[\u007f-\uffff]/g, c => "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4));
 
+// A class that SpringBoard may not have loaded yet: load its framework once.
+function need(name, framework) {
+  let c = cls(name);
+  if (!c && framework) {
+    try { const b = cls("NSBundle").bundleWithPath_("/System/Library/Frameworks/" + framework + ".framework"); if (b) b.load(); } catch (e) {}
+    c = cls(name);
+  }
+  return c;
+}
+
 function info() {
   let name = "iPhone";
   try { const n = cls("UIDevice").currentDevice().name(); if (n) name = String(n); } catch (e) {}
-  return { deviceName: name, device: (device && device.model) || "iPhone", os: (device && device.system) || "iOS" };
+  const sys = device && device.system ? String(device.system) : "";      // jinsb gives "27.0.1", without "iOS"
+  return { deviceName: name, device: (device && device.model) || "iPhone", os: sys ? (/^\d/.test(sys) ? "iOS " + sys : sys) : "iOS" };
 }
 function render(t, ev) { return String(t).replace(/\{(\w+)\}/g, (m, k) => ev[k] === undefined || ev[k] === null ? m : String(ev[k])); }
 
 // ---------- channels ----------
-function post(url, body, type, headers) {
+// NSData cannot be made from a string with a message (the string is a plain JS value), so the body goes through base64.
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+function base64(text) {
+  const u = unescape(encodeURIComponent(text)); let out = "";
+  for (let i = 0; i < u.length; i += 3) {
+    const n = (u.charCodeAt(i) << 16) | ((u.charCodeAt(i + 1) || 0) << 8) | (u.charCodeAt(i + 2) || 0);
+    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < u.length ? B64[(n >> 6) & 63] : "=") + (i + 2 < u.length ? B64[n & 63] : "=");
+  }
+  return out;
+}
+function httpPost(url, body, type, headers) {
   try {
-    const req = cls("NSMutableURLRequest").requestWithURL_(cls("NSURL").URLWithString_(url));
+    const u = cls("NSURL").URLWithString_(url);
+    if (!u) return "FAILED: not a valid URL";
+    const req = cls("NSMutableURLRequest").requestWithURL_(u);
     req.setHTTPMethod_("POST");
+    req.setTimeoutInterval_(20);
     req.setValue_forHTTPHeaderField_(type, "Content-Type");
     for (const k in (headers || {})) req.setValue_forHTTPHeaderField_(headers[k], k);
-    req.setHTTPBody_(cls("NSString").stringWithString_(body).dataUsingEncoding_(4));
-    cls("NSURLSession").sharedSession().dataTaskWithRequest_(req).resume();   // no completion block is possible: delivery is not confirmed here
-    return "sent";
-  } catch (e) { return "FAILED: " + e; }
+    const data = cls("NSData").alloc().initWithBase64EncodedString_options_(base64(body), 0);
+    if (!data) return "FAILED: could not build the request body";
+    req.setHTTPBody_(data);
+    const task = cls("NSURLSession").sharedSession().dataTaskWithRequest_(req);      // no completion block can be passed from a script
+    if (!task) return "FAILED: no task";
+    task.resume();
+    return "queued (delivery is not confirmed here)";
+  } catch (e) { return "FAILED: " + scrub(e); }
 }
 const KINDS = {
   "failed-attempt": { title: "\uD83D\uDEA8 Wrong passcode attempt", color: 15021915 },
@@ -47,16 +78,17 @@ function discordCard(ev, text) {
       { name: "When", value: "<t:" + when + ":T>\n<t:" + when + ":R>", inline: true }],
     footer: { text: "IZIP Intruder Alert v" + VERSION + " \u00B7 " + ev.trigger } }] };
 }
+const DISCORD = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\//;
 function sendChannels(ev, text) {
   const out = [];
   const d = str("discord");
-  if (d) out.push("discord " + (/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(d) ? post(d, ascii(discordCard(ev, text)), "application/json") : "FAILED: not a Discord webhook URL"));
+  if (d) out.push("discord " + (DISCORD.test(d) ? httpPost(d, ascii(discordCard(ev, text)), "application/json") : "FAILED: not a Discord webhook URL"));
   const n = str("ntfy");
-  if (n) out.push("ntfy " + (/^https?:\/\//.test(n) ? post(n, text, "text/plain; charset=utf-8", { Title: "Intruder Alert", Priority: "high", Tags: "rotating_light" }) : "FAILED: not a URL"));
+  if (n) out.push("ntfy " + (/^https?:\/\//.test(n) ? httpPost(n, text, "text/plain; charset=utf-8", { Title: "Intruder Alert", Priority: "high", Tags: "rotating_light" }) : "FAILED: not a URL"));
   const w = str("webhook");
-  if (w) out.push("webhook " + (/^https?:\/\//.test(w) ? post(w, ascii(Object.assign({ text: text }, ev)), "application/json") : "FAILED: not a URL"));
+  if (w) out.push("webhook " + (/^https?:\/\//.test(w) ? httpPost(w, ascii(Object.assign({ text: text }, ev)), "application/json") : "FAILED: not a URL"));
   if (bool("clipboard")) {
-    try { cls("UIPasteboard").generalPasteboard().setString_(text); out.push("clipboard sent"); } catch (e) { out.push("clipboard FAILED: " + e); }
+    try { cls("UIPasteboard").generalPasteboard().setString_(text); out.push("clipboard set"); } catch (e) { out.push("clipboard FAILED: " + scrub(e)); }
   }
   return out;
 }
@@ -67,8 +99,10 @@ function haptic() {
   for (let i = 0; i < 3; i++) after(i * 0.4, () => { try { g.notificationOccurred_(2); } catch (e) {} });
   return "3 error pulses queued (feel it to confirm)";
 }
+// setTorchMode: raises an Objective-C exception when the device is not locked, so the lock result is checked first.
 function torchSet(dev, mode) {
-  dev.lockForConfiguration_(0); dev.setTorchMode_(mode); dev.unlockForConfiguration();
+  if (!dev.lockForConfiguration_(0)) throw new Error("could not lock the camera device");
+  try { dev.setTorchMode_(mode); } finally { dev.unlockForConfiguration(); }
   return Number(dev.torchMode()) === mode;
 }
 function torchOff() {
@@ -78,9 +112,11 @@ function torchOff() {
   say("torch: could not confirm the light is off");
 }
 function torch(secs) {
-  const dev = cls("AVCaptureDevice").defaultDeviceWithMediaType_("vide");
+  const C = need("AVCaptureDevice", "AVFoundation");
+  const dev = C && C.defaultDeviceWithMediaType_("vide");
   if (!dev) return "no camera device";
   if (!dev.hasTorch()) return "device reports no torch";
+  if (!dev.isTorchAvailable() || !dev.isTorchModeSupported_(1)) return "torch is not available right now";
   torchOff(); fx.torch = dev; const gen = ++fx.gen;
   if (!torchSet(dev, 1)) { torchOff(); return "could not turn the torch on (read-back mismatch)"; }
   const n = Math.max(1, Math.round(secs / 0.3)); let i = 0;
@@ -106,7 +142,7 @@ function alarm(secs, override, file) {
   if (!path) return "no alarm sound file found";
   let note = "silent override off";
   if (override) {
-    const S = cls("AVAudioSession");
+    const S = need("AVAudioSession", "AVFAudio");
     if (!S) note = "silent override unavailable (AVAudioSession class missing)";
     else {
       const s = S.sharedInstance();
@@ -114,38 +150,49 @@ function alarm(secs, override, file) {
       else {
         const prev = s.category();
         s.setCategory_error_("AVAudioSessionCategoryPlayback", 0);
-        s.setActive_error_(1, 0);
+        s.setActive_error_(true, 0);
         const now = String(s.category());
         if (now === "AVAudioSessionCategoryPlayback") { fx.session = s; fx.prevCat = prev ? String(prev) : null; note = "silent switch overridden (playback session)"; }
         else note = "silent override FAILED (category is " + now + ")";
       }
     }
   }
-  const p = cls("AVAudioPlayer").alloc().initWithContentsOfURL_error_(cls("NSURL").fileURLWithPath_(path), 0);
-  if (!p) return "AVAudioPlayer could not open " + path + "; " + note;
+  const bail = msg => { alarmStop(); return msg + "; " + note; };      // puts the audio category back
+  const P = need("AVAudioPlayer", "AVFAudio");
+  if (!P) return bail("AVAudioPlayer class missing");
+  const p = P.alloc().initWithContentsOfURL_error_(cls("NSURL").fileURLWithPath_(path), 0);
+  if (!p) return bail("AVAudioPlayer could not open " + path);
   p.setNumberOfLoops_(999); p.setVolume_(1.0); p.prepareToPlay();
-  if (!p.play()) return "AVAudioPlayer refused to play " + path + "; " + note;
+  if (!p.play()) return bail("AVAudioPlayer refused to play " + path);
   fx.player = p;
-  const gen = fx.gen;
   after(secs, () => { if (fx.player === p) alarmStop(); });
   return "playing " + path + " for " + secs + "s; " + note + " (media volume still applies)";
 }
 
 // The keypad digits jump around: a Core Animation shake on each digit button (presentation only, it removes itself).
-function dance(secs) {
+// views() matches by isKindOfClass, so the class name is asked for directly; the filtered UIControl scan is the fallback.
+// SBGlassPasscodeNumberPadButton is the class seen on the iOS 27.0.1 device (1.1.0 log); the others are older/other layouts.
+const PAD_BUTTONS = ["SBGlassPasscodeNumberPadButton", "TPNumberPadButton", "SBUIPasscodeNumberPadButton"];
+function padButtons() {
   const name = v => String(v.class());
-  let list = views("UIControl").filter(v => /NumberPad.*Button/i.test(name(v)));
-  let what = "digit buttons";
-  if (!list.length) { list = views("UIControl").filter(v => /NumberPad|Passcode.*Button/i.test(name(v))); what = "keypad controls"; }
-  if (!list.length) {
-    const seen = {};
-    for (const v of views("UIView")) { const n = name(v); if (/Passcode|NumberPad|Keypad/i.test(n)) seen[n] = (seen[n] || 0) + 1; }
-    return "no keypad buttons on screen (the keypad must be showing). Passcode-related views: " + (JSON.stringify(seen) || "{}");
-  }
+  for (const c of PAD_BUTTONS) { const l = views(c); if (l.length) return { list: l, what: "digit buttons" }; }
+  const controls = views("UIControl");
+  let list = controls.filter(v => /NumberPad.*Button/i.test(name(v)));
+  if (list.length) return { list, what: "digit buttons" };
+  list = controls.filter(v => /NumberPad|Passcode.*Button/i.test(name(v)));
+  if (list.length) return { list, what: "keypad controls" };
+  const seen = {};
+  for (const v of views("UIView")) { const n = name(v); if (/Passcode|NumberPad|Keypad/i.test(n)) seen[n] = (seen[n] || 0) + 1; }
+  return { list: [], seen };
+}
+function dance(secs) {
+  const found = padButtons(), list = found.list;
+  if (!list.length) return "no keypad buttons on screen (the keypad must be showing). Passcode-related views: " + (JSON.stringify(found.seen) || "{}");
   const wave = (amp, n) => { const a = []; for (let i = 0; i < n; i++) a.push(Math.round((Math.random() * 2 - 1) * amp * 10) / 10); a.push(0); return a; };
+  const K = need("CAKeyframeAnimation", "QuartzCore");
   const add = (layer, path, values, dur, rep, key) => {
-    const a = cls("CAKeyframeAnimation").animationWithKeyPath_(path);
-    a.setValues_(values); a.setDuration_(dur); a.setRepeatCount_(rep); a.setAdditive_(1);
+    const a = K.animationWithKeyPath_(path);
+    a.setValues_(values); a.setDuration_(dur); a.setRepeatCount_(rep); a.setAdditive_(true);
     layer.addAnimation_forKey_(a, key);
   };
   for (const v of list) {
@@ -154,24 +201,40 @@ function dance(secs) {
     add(layer, "transform.translation.y", wave(26, 8), dur * 1.15, rep, "ia.y");
     add(layer, "transform.rotation.z", wave(0.6, 6), dur * 0.9, rep, "ia.r");
   }
-  return "animated " + list.length + " " + what + " for " + secs + "s (" + name(list[0]) + ")";
+  return "animated " + list.length + " " + found.what + " for " + secs + "s (" + String(list[0].class()) + ")";
 }
 
 // Location: CLLocationManager in SpringBoard. The read has no delegate, so it asks for updates and reads .location.
 function locRead() {
   const mgr = fx.loc, l = mgr && mgr.location();
   if (!l) return null;
-  const c = l.coordinate(), acc = Number(l.horizontalAccuracy());
+  const c = l.coordinate(), acc = Number(l.horizontalAccuracy());      // a struct arrives as [latitude, longitude]
   if (!c || !isFinite(c[0]) || !isFinite(c[1]) || (c[0] === 0 && c[1] === 0)) return null;
   return { lat: c[0], lon: c[1], accuracy: acc };
 }
+// authorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 always, 4 when in use. The device log of 1.1.0 showed 0 for
+// SpringBoard's own manager, so an unauthorized manager gets two extra tries, each logged so the next log says which one works
+// (neither is verified from source): requestWhenInUseAuthorization, then a manager acting for another bundle.
+const EFFECTIVE_BUNDLE = "com.apple.Maps";
+const authOf = m => { try { return Number(m.authorizationStatus()); } catch (e) { return -1; } };
+const authorized = s => s === 3 || s === 4;
 function locStart() {
-  const L = cls("CLLocationManager");
+  const L = need("CLLocationManager", "CoreLocation");
   if (!L) return "CLLocationManager missing";
   if (!fx.loc) fx.loc = L.new();
-  let auth = "?"; try { auth = String(fx.loc.authorizationStatus()); } catch (e) {}
+  let st = authOf(fx.loc); const steps = ["authorization " + st];
+  if (!authorized(st)) {
+    try { fx.loc.requestWhenInUseAuthorization(); st = authOf(fx.loc); steps.push("requestWhenInUseAuthorization -> " + st); } catch (e) { steps.push("request failed: " + scrub(e)); }
+  }
+  if (!authorized(st)) {
+    try {
+      const m = L.alloc().initWithEffectiveBundleIdentifier_(EFFECTIVE_BUNDLE), s2 = m ? authOf(m) : -1;
+      steps.push("manager for " + EFFECTIVE_BUNDLE + " -> " + s2);
+      if (m && authorized(s2)) { locStop(); fx.loc = m; st = s2; }
+    } catch (e) { steps.push("effective bundle failed: " + scrub(e)); }
+  }
   fx.loc.startUpdatingLocation();
-  return "updating (authorization " + auth + ")";
+  return "updating (" + steps.join("; ") + ")";
 }
 function locStop() { try { if (fx.loc) fx.loc.stopUpdatingLocation(); } catch (e) {} }
 function locFollowUp(ev, tries) {
@@ -183,9 +246,9 @@ function locFollowUp(ev, tries) {
     say("location fix " + ll + " +-" + Math.round(r.accuracy) + "m");
     say("location channels: " + (sendChannels(Object.assign({}, ev, { trigger: "location" }), text).join(", ") || "none configured"));
   } else if (tries > 0) after(4, () => locFollowUp(ev, tries - 1));
-  else { locStop(); say("location: no fix after 12s (no authorization, or no signal)"); }
+  else { const st = fx.loc ? authOf(fx.loc) : -1; locStop(); say("location: no fix after 12s (authorization " + st + (authorized(st) ? ", so no signal yet" : ", not authorized") + ")"); }
 }
-function tryFx(name, f) { try { say("effect " + name + ": " + f()); } catch (e) { say("effect " + name + " FAILED: " + e); } }
+function tryFx(name, f) { try { say("effect " + name + ": " + f()); } catch (e) { say("effect " + name + " FAILED: " + scrub(e)); } }
 
 // ---------- engine ----------
 function fire(trigger, count, max, blocked) {
@@ -193,7 +256,12 @@ function fire(trigger, count, max, blocked) {
   const due = after_ => test || (!reset && count >= after_ && (t0 - lastFire >= cool || count === after_));
   const alert = test || reset || due(num("alertAfter", 1));
   const react = due(num("reactAfter", 1)), sound = due(num("alarmAfter", 3));
-  if (!alert && !react && !sound) { say("suppressed by cooldown (count " + count + ")"); return; }
+  if (!reset && !test) {      // an enabled effect that does not run says why
+    const skipped = (name, isDue, n) => { if (bool(name) && !isDue) say("effect " + name + " skipped: " + (count < n ? "waits for attempt " + n + " (now " + count + ")" : "cooldown")); };
+    skipped("haptic", react, num("reactAfter", 1)); skipped("torch", react, num("reactAfter", 1)); skipped("dance", react, num("reactAfter", 1)); skipped("alarm", sound, num("alarmAfter", 3));
+  }
+  const cooling = !test && !reset && [num("alertAfter", 1), num("reactAfter", 1), num("alarmAfter", 3)].some(n => count >= n);
+  if (!alert && !react && !sound) { say((cooling ? "suppressed by cooldown" : "no threshold reached") + " (count " + count + ")"); return; }
   lastFire = t0;
   const ev = Object.assign({ app: "IZIP Intruder Alert", version: VERSION, time: new Date(t0).toISOString(), trigger: blocked ? "device-blocked" : trigger,
     failedAttemptCount: count, maxAttempts: max, permanentlyBlocked: !!blocked }, info());
@@ -208,29 +276,40 @@ function fire(trigger, count, max, blocked) {
     if (sound && bool("alarm")) tryFx("alarm", () => alarm(num("alarmSeconds", 10), bool("override"), str("alarmFile")));
   }
 }
-function read() {
-  const kb = cls("SBFMobileKeyBag").sharedInstance(), st = kb.state();
-  return { count: Number(st.failedAttemptCount()), blocked: !!st.permanentlyBlocked(), max: Number(kb.maxUnlockAttempts()) };
-}
+// One poll is three messages: keybag, its state, the count. The rest is read only when an event fires (or once at arming).
+const keybag = () => { const k = cls("SBFMobileKeyBag"); return k && k.sharedInstance(); };
+const readCount = () => Number(keybag().state().failedAttemptCount());
+function readBlocked() { try { return !!keybag().state().permanentlyBlocked(); } catch (e) { return false; } }
 function poll() {
   if (!on) return;
-  let r; try { r = read(); } catch (e) { return; }
-  if (last < 0) { last = r.count; return; }
-  if (r.count > last) fire("failed-attempt", r.count, r.max, r.blocked);
-  else if (r.count === 0 && last > 0 && bool("resetAlert")) fire("counter-reset", 0, r.max, false);
-  last = r.count;
+  const t = Date.now(); let c;
+  try { c = readCount(); readFailed = false; } catch (e) { if (!readFailed) { readFailed = true; say("poll cannot read the count: " + scrub(e)); } return; }
+  if (Date.now() - t > 100 && slowLogged++ < 3) say("slow poll: " + (Date.now() - t) + " ms");
+  if (!isFinite(c)) return;
+  const was = last; last = c;      // before firing: an error in fire() must not make the same attempt fire again
+  if (was < 0) return;
+  if (c > was) fire("failed-attempt", c, maxAttempts, readBlocked());
+  else if (c === 0 && was >= num("alertAfter", 1) && bool("resetAlert")) fire("counter-reset", 0, maxAttempts, false);
+}
+function schedule() {
+  const s = bool("dance") ? 0.4 : 1;      // the dance needs the keypad to react quickly
+  if (stopPoll && pollEvery === s) return;
+  if (stopPoll) stopPoll();
+  pollEvery = s; stopPoll = every(s, poll);
 }
 function start() {
-  if (stopPoll) stopPoll();
-  on = true;
-  try { const r = read(); last = r.count; say("v" + VERSION + " armed; count " + r.count + " of " + r.max); } catch (e) { say("detector unavailable: " + e); return; }
-  stopPoll = every(bool("dance") ? 0.4 : 1, poll);
+  if (stopPoll) { stopPoll(); stopPoll = null; }
+  on = true; last = -1; readFailed = false;
+  try { last = readCount(); } catch (e) { say("detector unavailable, will keep trying: " + scrub(e)); }
+  try { maxAttempts = Number(keybag().maxUnlockAttempts()) || 0; } catch (e) { maxAttempts = 0; }
+  if (last >= 0) say("v" + VERSION + " armed; count " + last + (maxAttempts ? " of " + maxAttempts : ""));
+  schedule();
 }
 function halt() { on = false; if (stopPoll) { stopPoll(); stopPoll = null; } torchOff(); alarmStop(); locStop(); }
 
 onSwitch(s => { s ? (bool("enabled") && start()) : halt(); });
-onPrefs(() => { if (!bool("enabled")) halt(); else start(); });
+onPrefs(() => { if (!bool("enabled")) halt(); else if (!stopPoll) start(); else schedule(); });      // a setting change keeps the baseline count
 if (bool("enabled")) {
   start();
-  if (bool("test")) { let r = { count: 0, max: 0, blocked: false }; try { r = read(); } catch (e) {} fire("test", r.count, r.max, false); }
+  if (bool("test")) fire("test", Math.max(last, 0), maxAttempts, false);
 } else say("disabled in settings; nothing armed");
