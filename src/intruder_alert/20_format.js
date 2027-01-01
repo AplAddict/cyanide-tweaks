@@ -86,6 +86,39 @@ IA.format.asciiJSON = function (v) {
     return out;
 };
 
+// Discord rejects the whole webhook call (HTTP 400) when any embed limit is exceeded, so every text is
+// cut to its limit first. Limits count UTF-16 units here, which never undercounts what Discord counts.
+IA.format.DISCORD = { username: 80, title: 256, description: 4096, fieldName: 256, fieldValue: 1024, footer: 2048, fields: 25, total: 6000 };
+
+// Cut s to max units, ending in an ellipsis; never leaves half a surrogate pair.
+IA.format.clamp = function (s, max) {
+    s = String(s === undefined || s === null ? "" : s);
+    if (s.length <= max) return s;
+    if (max < 1) return "";
+    var end = max - 1, c = s.charCodeAt(end - 1);
+    if (c >= 0xD800 && c <= 0xDBFF) end--;
+    return s.slice(0, end) + "\u2026";
+};
+
+// Discord refuses empty field names and values, and a bad timestamp.
+IA.format.fitEmbed = function (card) {
+    var L = IA.format.DISCORD, clamp = IA.format.clamp;
+    var e = card.embeds[0], total = 0, i;
+    card.username = clamp(card.username, L.username);
+    e.title = clamp(e.title, L.title);
+    e.fields = (e.fields || []).slice(0, L.fields);
+    for (i = 0; i < e.fields.length; i++) {
+        e.fields[i].name = clamp(e.fields[i].name, L.fieldName) || "-";
+        e.fields[i].value = clamp(e.fields[i].value, L.fieldValue) || "-";
+        total += e.fields[i].name.length + e.fields[i].value.length;
+    }
+    e.footer.text = clamp(e.footer.text, L.footer);
+    total += e.title.length + e.footer.text.length;
+    e.description = clamp(e.description, Math.max(0, Math.min(L.description, L.total - total)));
+    if (typeof e.timestamp !== "string" || isNaN(Date.parse(e.timestamp))) delete e.timestamp;
+    return card;
+};
+
 // Discord embed card for one event. Colors: red wrong attempt, amber lockout, green unlock, blue test.
 IA.format.discordCard = function (ev, template) {
     var kinds = {
@@ -106,7 +139,7 @@ IA.format.discordCard = function (ev, template) {
         var ll = ev.location.lat + "," + ev.location.lon;
         fields.push({ name: "Location", value: "[" + ll + "](https://maps.google.com/?q=" + ll + ")", inline: false });
     }
-    return {
+    return IA.format.fitEmbed({
         username: "Intruder Alert",
         embeds: [{
             title: k.title,
@@ -116,5 +149,5 @@ IA.format.discordCard = function (ev, template) {
             timestamp: ev.time,
             footer: { text: "IZIP Intruder Alert v" + ev.version + " \u00B7 " + ev.trigger }
         }]
-    };
+    });
 };

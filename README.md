@@ -43,4 +43,6 @@ Intruder Alert is also ported to [jinsb](https://github.com/34306/jinsb). Add th
 
 `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json`
 
-Edit `jinsb/source/tweaks/IntruderAlert/`, then run `python3 scripts/make_jinsb_source.py jinsb/source -o jinsb` and `node test/jinsb.test.js`. `scripts/make_jinsb_source.py` is from jinsb.
+Settings, Discord card limits, what is verified and what is not, the on-device test protocol and how to read the log are in `docs/jinsb-intruder-alert.md`. The jinsb build has only been tested against a mock runtime and jinsb's loader rules so far; on-device results are not recorded yet. Webhook URLs are entered in the app only, never in this repo.
+
+Edit `jinsb/source/tweaks/IntruderAlert/`, then run `python3 scripts/make_jinsb_source.py jinsb/source -o jinsb` (the script is from jinsb) and `scripts/check_all.sh`. `check_all.sh` builds both feeds, runs `test/intruder_alert.test.js` and `test/jinsb.test.js`, runs `scripts/validate_repo.py` and `scripts/validate_jinsb.py` (which mirrors jinsb's `Sources.m` loader), and checks the feed's sha256. Bump `version` in `package.json` and `VERSION` in `tweak.js` together: jinsb only offers an update when the version number rises.

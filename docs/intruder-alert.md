@@ -129,3 +129,11 @@ fields for device, wrong attempts ("2 of 10") and a Discord-rendered time plus r
 time, a map link when a location exists, and a footer with version and trigger. The
 payload is written as pure ASCII (`\uXXXX` escapes) so emoji survive the runtime's text
 handling. The exact payload was also posted to a real webhook and Discord accepted it.
+
+### Discord limits
+
+Every text in the card is cut to Discord's embed limits before sending (title 256, description 4096,
+field name 256, field value 1024, footer 2048, username 80, 25 fields, 6000 in total), because one
+breach makes Discord reject the whole message. Empty field names/values become `-`, and a timestamp
+that does not parse is dropped. Thread webhooks (`?thread_id=…`) get `&wait=true` so the reply can
+still be checked. The table is in `docs/jinsb-intruder-alert.md`.

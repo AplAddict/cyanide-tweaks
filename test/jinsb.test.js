@@ -54,6 +54,18 @@ check("discord card is ASCII JSON with an embed", () => run({ discord: "https://
   const e = JSON.parse(b).embeds[0]; assert.strictEqual(e.color, 15021915); assert.strictEqual(e.title, "\uD83D\uDEA8 Wrong passcode attempt");
   assert.strictEqual(e.fields[1].value, "1 of 10"); assert.ok(a.calls.includes("sess.dataTaskWithRequest_".replace("sess", "sess.sharedSession").slice(5)) || a.calls.some(c => c.includes("dataTaskWithRequest_")));
 }));
+check("discord card is cut to Discord's embed limits, no split emoji", () => run({ discord: "https://discord.com/api/webhooks/1/abc", template: "a".repeat(4094) + "\uD83D\uDE00".repeat(50) }, a => {
+  a.setCount(1); a.tick(); const b = a.http[0].body; assert.ok(/^[\x20-\x7e]*$/.test(b), "non-ASCII on the wire");
+  const card = JSON.parse(b), e = card.embeds[0], lone = s => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
+  assert.strictEqual(e.description.length, 4095); assert.ok(e.description.endsWith("\u2026") && !lone(e.description));
+  assert.ok(e.title.length <= 256 && e.footer.text.length <= 2048 && card.username.length <= 80 && e.fields.length <= 25 && Number.isInteger(e.color));
+  for (const f of e.fields) assert.ok(f.name.length > 0 && f.name.length <= 256 && f.value.length > 0 && f.value.length <= 1024);
+  assert.ok(e.title.length + e.description.length + e.footer.text.length + e.fields.reduce((n, f) => n + f.name.length + f.value.length, 0) <= 6000);
+  assert.ok(!isNaN(Date.parse(e.timestamp)));
+}));
+check("a normal discord message passes through unchanged", () => run({ discord: "https://discord.com/api/webhooks/1/abc" }, a => {
+  a.setCount(1); a.tick(); assert.strictEqual(JSON.parse(a.http[0].body).embeds[0].description, "ZiPhone: 1 wrong");
+}));
 check("a non-Discord URL is refused, not sent", () => run({ discord: "https://example.com/x" }, a => { a.setCount(1); a.tick(); assert.strictEqual(a.http.length, 0); assert.ok(has(a, "not a Discord webhook URL")); }));
 check("ntfy and webhook send", () => run({ ntfy: "https://ntfy.sh/t", webhook: "https://example.com/h" }, a => { a.setCount(1); a.tick(); assert.strictEqual(a.http.length, 2); }));
 check("alarm overrides the silent category and restores it", () => run({ alarm: true, alarmAfter: 1, alarmSeconds: 5 }, a => {

@@ -10,7 +10,7 @@
    "description": "Alerts you (Discord, ntfy, webhook, alarm, flashlight, haptic, dancing keypad, location) when someone enters a wrong passcode.",
    "section": "Security",
    "file": "packages/izip.intruder-alert-1.1.0.json",
-   "sha256": "f27b4ee7296a9ab197999341e1006c8c27f5cf563f38d1ead866c890440adc22"
+   "sha256": "e64e5807d7b02dea9af4e59914cf8df40e5cb07845a35136575ab72916afe9a0"
   }
  ]
 }

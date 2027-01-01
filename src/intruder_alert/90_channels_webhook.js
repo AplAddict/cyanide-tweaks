@@ -37,7 +37,7 @@ IA.channels.register({
     },
     send: function (ev, cfg) {
         var body = IA.format.asciiJSON(IA.format.discordCard(ev, cfg.template || IA.config.current.messageTemplate));
-        return IA.http.send({ method: "POST", url: cfg.url + (cfg.url.indexOf("?") === -1 ? "?wait=true" : ""), headers: { "Content-Type": "application/json" }, body: body, expect: /^\{"(id|type|content)"/ }, "discord");
+        return IA.http.send({ method: "POST", url: cfg.url + (/[?&]wait=/.test(cfg.url) ? "" : (cfg.url.indexOf("?") === -1 ? "?" : "&") + "wait=true"), headers: { "Content-Type": "application/json" }, body: body, expect: /^\{"(id|type|content)"/ }, "discord");
     }
 });
 

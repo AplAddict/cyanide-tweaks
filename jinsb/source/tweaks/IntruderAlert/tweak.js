@@ -11,6 +11,18 @@ const say = s => log("[IntruderAlert] " + s);
 // JSON with every non-ASCII character as \uXXXX so emoji survive any string bridge.
 const ascii = v => JSON.stringify(v).replace(/[\u007f-\uffff]/g, c => "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4));
 
+// Discord answers 400 to the whole call when an embed limit is exceeded, so cut every text first (UTF-16 units: never undercounts).
+const clip = (t, n) => { t = String(t == null ? "" : t); if (t.length <= n) return t; if (n < 1) return ""; let e = n - 1; const c = t.charCodeAt(e - 1); if (c >= 0xD800 && c <= 0xDBFF) e--; return t.slice(0, e) + "\u2026"; };
+function fitCard(card) {
+  const e = card.embeds[0]; let total = 0;
+  card.username = clip(card.username, 80); e.title = clip(e.title, 256); e.fields = e.fields.slice(0, 25);
+  for (const f of e.fields) { f.name = clip(f.name, 256) || "-"; f.value = clip(f.value, 1024) || "-"; total += f.name.length + f.value.length; }
+  e.footer.text = clip(e.footer.text, 2048); total += e.title.length + e.footer.text.length;
+  e.description = clip(e.description, Math.max(0, Math.min(4096, 6000 - total)));
+  if (typeof e.timestamp !== "string" || isNaN(Date.parse(e.timestamp))) delete e.timestamp;
+  return card;
+}
+
 function info() {
   let name = "iPhone";
   try { const n = cls("UIDevice").currentDevice().name(); if (n) name = String(n); } catch (e) {}
@@ -50,7 +62,7 @@ function discordCard(ev, text) {
 function sendChannels(ev, text) {
   const out = [];
   const d = str("discord");
-  if (d) out.push("discord " + (/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(d) ? post(d, ascii(discordCard(ev, text)), "application/json") : "FAILED: not a Discord webhook URL"));
+  if (d) out.push("discord " + (/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//.test(d) ? post(d, ascii(fitCard(discordCard(ev, text))), "application/json") : "FAILED: not a Discord webhook URL"));
   const n = str("ntfy");
   if (n) out.push("ntfy " + (/^https?:\/\//.test(n) ? post(n, text, "text/plain; charset=utf-8", { Title: "Intruder Alert", Priority: "high", Tags: "rotating_light" }) : "FAILED: not a URL"));
   const w = str("webhook");
