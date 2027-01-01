@@ -6,10 +6,8 @@ Add this source on the phone:
 
 `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/repotweaks.json`
 
-Packages:
+Package:
 
-- **Source Ping** writes a log line on Apply and does not call SpringBoard. Use it to prove the source works.
-- **Passcode Probe** is a read-only diagnostic. It lists the selectors behind the failed-passcode counter.
 - **Intruder Alert** watches that counter and notifies you. See `docs/intruder-alert.md` for what is verified on device and what is not.
 
 ## Add a tweak

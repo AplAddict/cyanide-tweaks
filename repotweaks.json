@@ -3,30 +3,6 @@
   "author": "IZIP",
   "tweaks": [
     {
-      "id": "izip.source-ping",
-      "name": "Source Ping",
-      "description": "Log-only check that this source installed and Apply ran. It does not touch SpringBoard.",
-      "version": "1.0.0",
-      "author": "IZIP",
-      "symbol": "checkmark.circle",
-      "scriptURL": "https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/tweaks/source_ping.js",
-      "minIOS": "27.0",
-      "maxIOS": "27.2.1",
-      "compatibilityNote": "Cyanide Terminus on iOS 27.0–27.2.1. Log only."
-    },
-    {
-      "id": "izip.passcode-probe",
-      "name": "Passcode Probe",
-      "description": "Read-only. Looks for SpringBoard's failed-passcode count (SBFMobileKeyBagState.failedAttemptCount), lists the method names around it, and watches it. Enter a wrong passcode to test. No photos, no changes.",
-      "version": "0.3.0",
-      "author": "IZIP",
-      "symbol": "lock.trianglebadge.exclamationmark",
-      "scriptURL": "https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/tweaks/passcode_probe.js",
-      "minIOS": "27.0",
-      "maxIOS": "27.2.1",
-      "compatibilityNote": "iPhone18,2 / 27.0.1: SBFMobileKeyBag.state.failedAttemptCount confirmed."
-    },
-    {
       "id": "izip.intruder-alert",
       "name": "Intruder Alert",
       "version": "0.5.2",
