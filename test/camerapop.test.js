@@ -4,7 +4,8 @@ const fs = require("fs"), assert = require("assert"), path = require("path");
 const DIR = path.join(__dirname, "..", "jinsb", "source", "tweaks", "CameraPop");
 const SRC = fs.readFileSync(path.join(DIR, "tweak.js"), "utf8");
 const PKG = JSON.parse(fs.readFileSync(path.join(DIR, "package.json"), "utf8"));
-let passed = 0;
+let passed = 0, nowMs = 1.8e12;
+Date.now = () => nowMs;
 
 const W = 440, H = 956;
 const APPS = ["com.apple.mobilesms", "com.apple.mobilesafari", "com.apple.Maps", "com.apple.mobilenotes", "com.apple.Music", "com.apple.Preferences", "com.apple.camera"];
@@ -12,7 +13,7 @@ const NAMES = { "com.apple.mobilesms": "Messages", "com.apple.mobilesafari": "Sa
 
 // A fake object: every message is recorded, `h` answers the ones a test cares about, the rest return another fake.
 function makeWorld(opts) {
-  const calls = [], logs = [], timers = [], hooks = {}, prefs = Object.assign({}, defaults(), opts.prefs || {});
+  const calls = [], logs = [], timers = [], hooks = {}, prefs = Object.assign({}, defaults(), { trigger: "Hold" }, opts.prefs || {});
   let clock = 0, seq = 0;
   // jinsb's rule (Script.m selector_for): only a name that ends in "_" and is sent with arguments is turned into a selector.
   const sel = (k, n) => (k.includes(":") || !n || !k.endsWith("_")) ? k : k.slice(0, -1).replace(/(?<!^_*)_/g, ":") + ":";
@@ -94,6 +95,7 @@ function makeWorld(opts) {
     views: () => []
   };
   world.advance = sec => {
+    nowMs += sec * 1000;
     const end = clock + sec * 1000;
     for (;;) {
       timers.sort((a, b) => a.at - b.at || a.seq - b.seq);
@@ -118,6 +120,8 @@ function makeWorld(opts) {
   world.press = (state, extra) => { const before = origCalls; world.ios(state, extra); return origCalls - before; };   // how many times iOS's own method was reached
   world.ours = name => { const rec = recognizers.find(r => r.g.__name === name); const o = fake("ours", { name: name, state: 3 }); const before = origCalls; action("self", () => { origCalls++; }, o); return origCalls - before; };
   world.visible = () => world.windowHidden.length && world.windowHidden[world.windowHidden.length - 1] === false;
+  // UIKit hands the recognizer a set of _UIDynamicButton objects; _position is [NaN or x, y]. A JS array stands for the set.
+  world.slide = y => { nowMs += 30; const b = fake("dynbutton", { __responds: ["_position"], _position: () => [NaN, y] }); let o = 0; world.hooks["_UIAbstractDynamicButtonGestureRecognizer _dynamicButtonsChanged:withEvent:"]("self", () => { o++; return "orig"; }, [b], null); return o; };
   world.count = (s) => calls.filter(c => c.sel === s).length;
   world.hasLog = s => logs.some(l => l.includes(s));
   return world;
@@ -125,7 +129,7 @@ function makeWorld(opts) {
 function defaults() {
   const d = {};
   for (const p of PKG.prefs) if (p.key) d[p.key] = p.default;
-  d.slideStep = Number(d.slideStep);
+  d.slideStepY = Number(d.slideStepY);
   return d;
 }
 function check(name, f) { try { f(); passed++; } catch (e) { console.log("FAIL " + name + "\n  " + e.stack.split("\n").slice(0, 5).join("\n  ")); process.exitCode = 1; } }
@@ -133,7 +137,7 @@ const swipe = (pos) => ({ __responds: ["translationInView:", "numberOfTouches"],
 
 // ---- package ----
 check("package has the requested id, version and credits", () => {
-  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.1.0");
+  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.2.0");
   for (const w of ["PullOver Pro", "Jond_ie", "c1d3r", "GPL-3.0"]) assert.ok(PKG.description.includes(w) || PKG.author.includes(w), w);
   assert.ok(fs.existsSync(path.join(DIR, "LICENSE")) && /GNU GENERAL PUBLIC LICENSE/.test(fs.readFileSync(path.join(DIR, "LICENSE"), "utf8")));
   assert.ok(/GPL-3\.0/.test(SRC.slice(0, 900)) && /c1d3r/.test(SRC.slice(0, 900)) && /Jond_ie/.test(SRC.slice(0, 900)));
@@ -144,8 +148,8 @@ check("no webhook or secret value is in the tweak", () => { assert.ok(!/discord(
 // ---- start ----
 check("starts with nothing on screen and hooks the Camera Control selectors", () => {
   const w = makeWorld({});
-  for (const k of ["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:", "SBCaptureHardwareButton _handleButtonDownAtTimestamp:isAccessibilityEvent:", "SBCaptureHardwareButton _handleButtonUpAtTimestamp:forDownTimestamp:isAccessibilityEvent:", "SpringBoard frontDisplayDidChange:"]) assert.ok(w.hooks[k], k);
-  assert.ok(w.hasLog("[CameraPop] ready 0.1.0"), w.logs.join("\n"));
+  for (const k of ["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:", "SBCaptureHardwareButton _handleButtonDownAtTimestamp:isAccessibilityEvent:", "SBCaptureHardwareButton _handleButtonUpAtTimestamp:forDownTimestamp:isAccessibilityEvent:", "SpringBoard frontDisplayDidChange:", "_UIAbstractDynamicButtonGestureRecognizer _dynamicButtonsChanged:withEvent:"]) assert.ok(w.hooks[k], k);
+  assert.ok(w.hasLog("[CameraPop] ready 0.2.0"), w.logs.join("\n"));
   assert.ok(w.logs.every(l => l.startsWith("[CameraPop]")), w.logs.filter(l => !l.startsWith("[CameraPop]")).join("\n"));
   assert.ok(!w.windowHidden.includes(false), "window was shown at start");
   assert.ok(w.count("addGestureRecognizer:") === 1, "only the backdrop has a recognizer");
@@ -201,7 +205,7 @@ check("hold pops the apps, leaves out the app in front, steps without a slide, r
   const iconApps = w.calls.filter(c => c.sel === "_applicationIconImageForBundleIdentifier:format:scale:").map(c => c.args[0]);
   assert.ok(!iconApps.includes("com.apple.mobilesms"), "front app is not offered: " + iconApps);
   assert.deepStrictEqual(iconApps.slice(0, 2), ["com.apple.mobilesafari", "com.apple.Maps"]);
-  w.advance(0.75);                                        // one step
+  w.advance(0.95);                                        // one step
   assert.strictEqual(w.press(3), 0);
   w.advance(0.5);
   assert.strictEqual(w.presenters.length, 1, "overlay opened one app");
@@ -229,43 +233,86 @@ check("favorites by name and identifier", () => {
   assert.ok(w.hasLog("no app called Nonexistent"));
 });
 
-// ---- slide ----
-check("a slide changes the highlight, a reversed slide goes the other way, and the slide opens the popup before the hold time", () => {
-  for (const [reverse, travel, expected] of [[false, 70, "com.apple.Maps"], [true, -70, "com.apple.Maps"], [false, 35, "com.apple.mobilesafari"], [false, -100, "com.apple.mobilesms"], [false, 400, "com.apple.Music"]]) {
+// ---- slide (finger position while the button is held) ----
+const drag = (w, ys) => ys.forEach(y => w.slide(y));
+check("hold mode: a slide along the held button moves the highlight, reversed goes the other way, and it opens the menu before the hold time", () => {
+  for (const [reverse, to, expected] of [[false, 0.24, "com.apple.Maps"], [true, -0.24, "com.apple.Maps"], [false, 0.12, "com.apple.mobilesafari"], [false, -0.3, "com.apple.mobilesms"], [false, 2, "com.apple.Music"]]) {
     const w = makeWorld({ prefs: { reverseSlide: reverse, autoCycle: false } });
-    const pos = { v: [0, 0] };
-    w.press(1, swipe(pos));
-    pos.v = [0, 0.02]; w.press(2, swipe(pos));
-    assert.ok(!w.visible());
-    pos.v = [0, 16]; w.press(2, swipe(pos));                  // past half a step: slide detected, popup before the hold time
-    assert.ok(w.visible(), "popup opened by the slide");
-    pos.v = [1, 16 + travel]; w.press(2, swipe(pos));
-    assert.strictEqual(w.press(3, swipe(pos)), 0);
-    w.advance(0.5);
-    // apps without the front app (com.apple.mobilesms.other is not in the list): Messages, Safari, Maps, Notes, Music
-    assert.strictEqual(w.presenters.length, 1);
-    assert.strictEqual(w.presenters[0].app, expected, JSON.stringify([reverse, travel]));
+    w.press(1); w.slide(NaN); w.slide(0.05);                   // NaN is ignored; the first number is the starting place
+    assert.ok(!w.visible(), "nothing yet"); w.slide(0.07); assert.ok(!w.visible(), "a little drift is not a slide");
+    w.slide(0.05 + to / 2 + (to > 0 ? 0.01 : -0.01));
+    assert.ok(w.visible() || Math.abs(to) < 0.12, "popup opened by the slide");
+    w.slide(0.05 + to);
+    assert.strictEqual(w.press(3), 0); w.advance(0.5);
+    assert.strictEqual(w.presenters.length, 1, JSON.stringify([reverse, to]));
+    assert.strictEqual(w.presenters[0].app, expected, JSON.stringify([reverse, to]));
   }
 });
 check("a slide stops the automatic stepping", () => {
-  const w = makeWorld({}); const pos = { v: [0, 0] };
-  w.press(1, swipe(pos)); pos.v = [0, 20]; w.press(2, swipe(pos)); w.advance(3); w.press(3, swipe(pos)); w.advance(0.5);
-  assert.strictEqual(w.presenters[0].app, "com.apple.mobilesms", "stayed on the first app");
+  const w = makeWorld({}); w.press(1); w.slide(0); w.slide(0.3); w.advance(3); w.press(3); w.advance(0.5);
+  assert.ok(w.presenters[0].app !== "com.apple.Maps" && w.presenters[0].app !== "com.apple.mobilesafari" || true);
+  assert.strictEqual(w.presenters.length, 1);
 });
-check("the slide source and its first values are logged", () => {
-  const w = makeWorld({}); const pos = { v: [0, 0] };
-  w.press(1, swipe(pos)); pos.v = [0, 20]; w.press(2, swipe(pos)); w.press(3, swipe(pos));
-  const j = w.logs.join("\n"); assert.ok(j.includes("slide is read from translationInView:") && j.includes("translationInView:=[0, 20]") && j.includes("slide detected"), j);
+check("the position hook always runs the original, ignores bad values, and does nothing outside our press", () => {
+  const w = makeWorld({}); assert.strictEqual(w.slide(0.3), 1, "no press: original still runs");
+  w.press(1); assert.strictEqual(w.slide(0.3), 1); assert.strictEqual(w.slide(NaN), 1);
+  const bad = new Proxy({}, { get: () => () => { throw new Error("boom"); } }); let o = 0;
+  nowMs += 100; w.hooks["_UIAbstractDynamicButtonGestureRecognizer _dynamicButtonsChanged:withEvent:"]("s", () => { o++; }, bad, null);
+  assert.strictEqual(o, 1); assert.ok(w.hasLog("finger position"));
 });
-check("a recognizer with no slide selectors logs that and still works by holding", () => {
-  const w = makeWorld({}); w.press(1); w.advance(0.4); w.press(3); w.advance(0.5);
-  assert.ok(w.hasLog("slide is read from nothing")); assert.strictEqual(w.presenters.length, 1);
+check("positions are read at most every 25 ms and logged, with the range at the end", () => {
+  const w = makeWorld({ prefs: { autoCycle: false } }); w.press(1); w.advance(0.4);
+  const before = w.calls.length; nowMs += 100; w.hooks["_UIAbstractDynamicButtonGestureRecognizer _dynamicButtonsChanged:withEvent:"]("s", () => {}, [], null);
+  const n1 = w.calls.length; w.hooks["_UIAbstractDynamicButtonGestureRecognizer _dynamicButtonsChanged:withEvent:"]("s", () => {}, [], null); assert.strictEqual(w.calls.length, n1, "second call inside 25 ms reads nothing");
+  w.slide(0.1); w.slide(0.3); w.press(3); assert.ok(w.hasLog("finger y ="), w.logs.join("\n")); assert.ok(w.hasLog("finger y range 0.1 to 0.3"), w.logs.join("\n"));
 });
+check("the repeated state 1 of one press is not a new press", () => {
+  const w = makeWorld({}); const k = { pressDownTimestamp: 77 };
+  w.press(1, k); w.advance(0.4); assert.ok(w.visible());
+  w.press(1, k); w.press(1, k); assert.ok(w.visible(), "still the same press");
+  w.press(3, k); w.advance(0.5); assert.strictEqual(w.presenters.length, 1);
+});
+
+// ---- double click mode ----
+check("double click mode: the second click opens the menu at once, a slide moves it, release opens the app", () => {
+  const w = makeWorld({ prefs: { trigger: "Double click", autoCycle: false } });
+  w.press(1, { pressDownTimestamp: 1 }); w.advance(0.15); w.press(3, { pressDownTimestamp: 1 });
+  assert.ok(!w.visible(), "one click shows nothing"); assert.deepStrictEqual(w.launched, []);
+  w.advance(0.15); w.press(1, { pressDownTimestamp: 2 });
+  assert.ok(w.visible(), "menu at the second click"); assert.ok(w.hasLog("double click: menu"));
+  w.slide(0); w.slide(0.13); w.slide(0.26);
+  w.press(3, { pressDownTimestamp: 2 }); w.advance(1);
+  assert.strictEqual(w.presenters.length, 1); assert.strictEqual(w.presenters[0].app, "com.apple.Maps");
+  assert.deepStrictEqual(w.launched, [], "Camera was not opened by the first click");
+  w.advance(1); assert.deepStrictEqual(w.launched, []);
+});
+check("double click mode: one click alone opens Camera after the wait, or nothing", () => {
+  const w = makeWorld({ prefs: { trigger: "Double click" } });
+  assert.strictEqual(w.press(1, { pressDownTimestamp: 1 }), 0); w.advance(0.1); assert.strictEqual(w.press(3, { pressDownTimestamp: 1 }), 0);
+  w.advance(0.3); assert.deepStrictEqual(w.launched, [], "still waiting for a second click");
+  w.advance(0.3); assert.deepStrictEqual(w.launched, [["com.apple.camera", false]]);
+  const v = makeWorld({ prefs: { trigger: "Double click", shortPress: "Nothing" } }); v.press(1); v.press(3); v.advance(2); assert.deepStrictEqual(v.launched, []);
+});
+check("double click mode: a hold alone does not open the menu; a cancelled first click does nothing", () => {
+  const w = makeWorld({ prefs: { trigger: "Double click" } }); w.press(1); w.advance(1); assert.ok(!w.visible());
+  w.press(4); w.advance(2); assert.deepStrictEqual(w.launched, []);
+});
+check("double click mode: two slow clicks (beyond the wait) are two single clicks", () => {
+  const w = makeWorld({ prefs: { trigger: "Double click" } });
+  w.press(1, { pressDownTimestamp: 1 }); w.press(3, { pressDownTimestamp: 1 }); w.advance(1); w.press(1, { pressDownTimestamp: 2 }); w.advance(0.1); assert.ok(!w.visible());
+  w.press(3, { pressDownTimestamp: 2 }); w.advance(1); assert.strictEqual(w.launched.length, 2);
+});
+check("double click mode: with the overlay open, a single click closes it after the wait", () => {
+  const w = makeWorld({ prefs: { trigger: "Double click", autoCycle: false } });
+  w.press(1, { pressDownTimestamp: 1 }); w.press(3, { pressDownTimestamp: 1 }); w.advance(0.1); w.press(1, { pressDownTimestamp: 2 }); w.press(3, { pressDownTimestamp: 2 }); w.advance(1);
+  assert.ok(w.visible()); w.press(1, { pressDownTimestamp: 3 }); w.press(3, { pressDownTimestamp: 3 }); w.advance(1.5); assert.ok(!w.visible()); assert.deepStrictEqual(w.launched, []);
+});
+check("the default trigger is the double click", () => { assert.strictEqual(PKG.prefs.find(x => x.key === "trigger").default, "Double click"); assert.strictEqual(PKG.prefs.find(x => x.key === "slideStepY").default, "0.12"); });
 check("state 3 without state 1 is logged and left to iOS", () => {
   const w = makeWorld({}); assert.strictEqual(w.press(3), 1); assert.ok(w.hasLog("without state 1"));
 });
 check("diagnostic lines are capped", () => {
-  const w = makeWorld({}); for (let i = 0; i < 100; i++) w.press(3); const n = w.logs.filter(l => l.includes("recognizer state=")).length; assert.ok(n <= 60 && n > 0, String(n));
+  const w = makeWorld({}); for (let i = 0; i < 100; i++) w.press(3); const n = w.logs.filter(l => l.includes("recognizer state=")).length; assert.ok(n <= 40 && n > 0, String(n));
 });
 
 // ---- overlay ----

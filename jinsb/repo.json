@@ -15,13 +15,13 @@
   {
    "id": "izip.camera-pop",
    "name": "Camera Pop",
-   "version": "0.1.0",
+   "version": "0.2.0",
    "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r",
    "description": "Experimental. Hold Camera Control and your recent apps pop out at the right edge; slide or keep holding to change the highlight, let go to open it as a PullOver-style overlay. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0. Not confirmed on a device.",
    "section": "System",
    "only": "bar",
-   "file": "packages/izip.camera-pop-0.1.0.json",
-   "sha256": "a6594657420a98e773d53798c8d0889d25e31dcfb3097aaa3c6f2e77fb1ace26"
+   "file": "packages/izip.camera-pop-0.2.0.json",
+   "sha256": "3b52bbd5a61b851475124dd3a15908b6a2f3d9fd25d832d442787240b76ef34e"
   },
   {
    "id": "izip.intruder-alert",

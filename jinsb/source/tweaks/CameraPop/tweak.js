@@ -1,8 +1,8 @@
-// Camera Pop 0.1.0 for jinsb, iOS 27 (iPhones with Camera Control). EXPERIMENTAL: not confirmed on a device.
+// Camera Pop 0.2.0 for jinsb, iOS 27 (iPhones with Camera Control). EXPERIMENTAL: not confirmed on a device.
 //
-// Camera Control replaces PullOver's always-visible handle. Hold it and your recent apps (or favorites) pop out at the
-// right edge; slide your finger on it (or just keep holding) to move the highlight; let go and the highlighted app opens
-// as a PullOver-style overlay. Nothing is on screen until then.
+// Camera Control replaces PullOver's always-visible handle. Double click it (second click held) and your recent apps (or
+// favorites) pop out at the right edge; slide your finger along the held button (or just keep holding) to move the
+// highlight; let go and the highlighted app opens as a PullOver-style overlay. Nothing is on screen until then.
 //
 // Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), which is based on PullOver by c1d3r (Will Smillie).
 // Both are GPL-3.0, and so is this file (see LICENSE next to it). What is taken from PullOver Pro, with changes: the app
@@ -12,7 +12,7 @@
 // What is known from source and what is a guess is listed in docs/camera-pop.md. Every line this tweak logs starts with
 // "[CameraPop]" and the first presses are logged in detail so that a guess can be replaced by what was seen.
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
@@ -42,7 +42,7 @@ let pop = null;                             // the popup: { view, tag, label, ro
 let hosted = null;                          // { app, view, presenter, scene, forward, keyboard }
 let openId = 0, made = 0, testId = 0;
 // One Camera Control press. id changes at the end of each press so that timers of an earlier one do nothing.
-const cc = { ours: false, id: 0, shown: false, slide: false, pos0: null, anchor: null, axis: 0, base: 0 };
+const cc = { ours: false, id: 0, shown: false, slide: false, anchor: null, base: 0, key: null, t0: 0, second: false, waiting: false, wait: 0, lo: null, hi: null, lastLogged: 0 };
 
 // The block-based animation methods can't be used from a script.
 function animate(seconds, curve, change) {
@@ -364,37 +364,23 @@ function hidePopup() {
 }
 
 // ---- Camera Control ----
-// The action of SBCaptureHardwareButton's recognizers gets one call per recognizer state (1 began, 2 changed, 3 ended,
-// 4 cancelled, as for the volume buttons in Triggr Lite). A press that this tweak takes is taken from began to ended and
-// never reaches iOS; any other press goes to iOS untouched. Nothing is known about what a slide looks like here, so the
-// first presses are logged (diagnostics setting) and a slide is read only from selectors the recognizer answers to.
-let diagCount = 0, slideSel;               // slideSel: undefined = not looked at yet, null = none
+// What the phone showed (Camera Control Probe 0.3.0, iOS 27.0.1): SpringBoard's Camera Control recognizer is a FULL-press
+// recognizer. Its action is called with state 1 when the button is clicked all the way (and again with state 1 for the
+// first updates), 2 while it is held, 3 when it is let go, 4 if cancelled. Light presses and slides without a click never
+// reached SpringBoard in that log; Camera handles those itself. While the button is clicked, UIKit hands the recognizer
+// _UIDynamicButton objects (about every 50 ms) with _position = [NaN, y] and _normalizedForce, and y followed the finger
+// (-0.19 ... 0.09 in three ordinary clicks). So: a double click opens the menu, and a finger sliding along the button
+// while it is held down moves the highlight by y. A press that this tweak takes is taken from began to ended and never
+// reaches iOS; any other press goes to iOS untouched.
+let diagCount = 0, posLogs = 0, lastRead = 0;
 const warned = new Set();
 function diagnose(r, state) {
-  if (!bool("diagnostics") || diagCount >= 60) return;
+  if (!bool("diagnostics") || diagCount >= 40) return;
   diagCount++;
   const bits = ["recognizer state=" + state];
   try { bits.push("name=" + r.name()); } catch (e) { bits.push("name=?"); }
-  try { bits.push(String(r).replace(/\s+/g, " ").slice(0, 200)); } catch (e) { bits.push("(no description)"); }
-  for (const sel of ["numberOfTouches", "translationInView:", "locationInView:", "velocityInView:"]) {
-    try {
-      if (!has(r, sel)) { bits.push(sel + " -"); continue; }
-      bits.push(sel + "=" + fmt(sel === "numberOfTouches" ? r.call(sel) : r.call(sel, null)));
-    } catch (e) { bits.push(sel + " error"); }
-  }
+  try { bits.push("down=" + String(r.call("pressDownTimestamp"))); } catch (e) { bits.push("down=?"); }
   L(bits.join(" | "));
-}
-// A guess: a recognizer that answers to translationInView: (a pan) or has touches for locationInView: carries the slide.
-function readSlide(r) {
-  if (slideSel === undefined) {
-    slideSel = null;
-    for (const s of ["translationInView:", "locationInView:"]) if (has(r, s)) { slideSel = s; break; }
-    L("slide is read from", slideSel || "nothing (the recognizer has neither translationInView: nor locationInView:)");
-  }
-  if (!slideSel) return null;
-  if (slideSel === "locationInView:" && has(r, "numberOfTouches") && !Number(r.call("numberOfTouches"))) return null;
-  const v = r.call(slideSel, null);
-  return Array.isArray(v) && v.length >= 2 && isFinite(v[0]) && isFinite(v[1]) ? [Number(v[0]), Number(v[1])] : null;
 }
 function eligible() {
   const m = shared("SBLockScreenManager"), phone = shared("SBTelephonyManager", "sharedTelephonyManager");
@@ -406,31 +392,37 @@ function eligible() {
   if (has(phone, "incomingCallExists") && phone.incomingCallExists()) return "a call is coming in";
   return null;
 }
+const doubleMode = () => pref("trigger") !== "Hold";
+function pressKey(r) { try { const k = r.call("pressDownTimestamp"); return k === null || k === undefined ? null : String(k); } catch (e) { return null; } }
 function cameraControl(r) {
   const state = r.state();
   diagnose(r, state);
   if (bool("logOnly")) return false;
   if (state === 1) {
+    // The action is called with state 1 again for the first updates of the same press: the press time tells them apart.
+    const key = pressKey(r);
+    if (cc.ours && (key ? key === cc.key : Date.now() - cc.t0 < 1500)) return true;
     const why = eligible();
     if (why) { if (!warned.has(why)) { warned.add(why); L("Camera Control left to iOS:", why); } cc.ours = false; return false; }
-    begin(r);
+    begin(key);
     return true;
   }
   if (!cc.ours) {
     if (state === 3 && !warned.has("3 without 1")) { warned.add("3 without 1"); L("saw state 3 without state 1: this recognizer may be discrete, and a press cannot be held"); }
     return false;
   }
-  if (state === 2) moved(r);
-  else if (state >= 3) finish(state === 3);
+  if (state >= 3) finish(state === 3);
   return true;
 }
-function begin(r) {
+function begin(key) {
   const id = ++cc.id;
-  Object.assign(cc, { ours: true, shown: false, slide: false, anchor: null, base: 0, axis: 0, pos0: null });
-  try { cc.pos0 = readSlide(r); } catch (e) { L("slide", String(e)); }
-  after(num("holdDelay", 0.3), () => { if (cc.ours && cc.id === id && !cc.shown) engage(); });
+  const second = doubleMode() && cc.waiting;              // a second click inside the double click time
+  cc.waiting = false; cc.wait++;                           // the pending quick-press action, if any, is cancelled
+  Object.assign(cc, { ours: true, key, t0: Date.now(), shown: false, slide: false, anchor: null, base: 0, lo: null, hi: null, second });
+  if (second) { L("double click: menu"); engage(); return; }
+  if (!doubleMode()) after(num("holdDelay", 0.3), () => { if (cc.ours && cc.id === id && !cc.shown) engage(); });
 }
-// The press has been held long enough, or a slide has begun: pop the apps out.
+// The menu opens: pop the apps out.
 function engage() {
   cc.shown = showPopup();
   if (cc.shown && !cc.slide) cycle(cc.id);
@@ -438,40 +430,60 @@ function engage() {
 // Without a slide, holding steps through the apps, so that something works with the press alone.
 function cycle(id) {
   if (!bool("autoCycle")) return;
-  after(clamp(num("stepSeconds", 0.7), 0.2, 3), () => {
+  after(clamp(num("stepSeconds", 0.9), 0.2, 3), () => {
     if (!cc.ours || cc.id !== id || !pop || cc.slide) return;
     highlight((pop.index + 1) % pop.apps.length);
     cycle(id);
   });
 }
-function moved(r) {
-  let p = null;
-  try { p = readSlide(r); } catch (e) { L("slide", String(e)); }
-  if (!p) return;
-  if (!cc.pos0) cc.pos0 = p;
-  const dx = p[0] - cc.pos0[0], dy = p[1] - cc.pos0[1], step = Math.max(num("slideStep", 30), 0.001);
+// y of the finger on Camera Control, from the button object UIKit hands over. null when there is none yet (it is NaN at first).
+function readY(set) {
+  let list = null;
+  if (Array.isArray(set)) list = set;
+  else if (has(set, "allObjects")) { const all = set.allObjects(); list = Array.isArray(all) ? all : null; }
+  const b = list && list[0];
+  if (!b || !has(b, "_position")) return null;
+  const p = b.call("_position");
+  const y = Array.isArray(p) ? Number(p[1]) : NaN;
+  return isFinite(y) ? y : null;
+}
+function moved(y) {
+  if (cc.lo === null || y < cc.lo) cc.lo = y;
+  if (cc.hi === null || y > cc.hi) cc.hi = y;
+  if (bool("diagnostics") && posLogs < 25 && (posLogs === 0 || Math.abs(y - cc.lastLogged) > 0.03)) { posLogs++; cc.lastLogged = y; L("finger y =", fmt(y)); }
+  if (cc.anchor === null) { cc.anchor = y; return; }
+  const step = Math.max(num("slideStepY", 0.12), 0.005), d = y - cc.anchor;
   if (!cc.slide) {
-    if (Math.max(Math.abs(dx), Math.abs(dy)) < step / 2) return;
+    if (Math.abs(d) < step / 2) return;
     cc.slide = true;
-    cc.axis = Math.abs(dy) >= Math.abs(dx) ? 1 : 0;           // Camera Control runs along the long edge: y in portrait
-    if (!cc.shown) engage();
+    if (!cc.shown) engage();                                // hold mode: a slide opens the menu before the hold time
     if (!pop) return;
-    cc.anchor = p; cc.base = pop.index < 0 ? 0 : pop.index;
-    L("slide detected, axis", cc.axis ? "y" : "x", "first move", fmt([dx, dy]));
-    return;
+    cc.base = pop.index < 0 ? 0 : pop.index;
+    L("slide detected: y moved", fmt(d), "from", fmt(cc.anchor));
   }
-  if (!pop || !cc.anchor) return;
+  if (!pop) return;
   const sign = bool("reverseSlide") ? -1 : 1;
-  const i = clamp(cc.base + Math.round(sign * (p[cc.axis] - cc.anchor[cc.axis]) / step), 0, pop.apps.length - 1);
+  const i = clamp(cc.base + Math.round(sign * d / step), 0, pop.apps.length - 1);
   if (i !== pop.index) highlight(i);
 }
 function finish(ended) {
-  const p = pop, shown = cc.shown;
+  const p = pop, shown = cc.shown, second = cc.second;
   cc.id++; cc.ours = false;
-  if (!shown) return shortPress();
+  if (!shown) {
+    if (!ended) return;
+    if (doubleMode() && !second) return waitForSecond();
+    return shortPress();
+  }
+  if (cc.lo !== null) L("finger y range", fmt(cc.lo), "to", fmt(cc.hi), cc.slide ? "(slide used)" : "(no slide)");
   hidePopup();
   const app = p && p.apps[p.index];
   if (ended && app) openApp(app);
+}
+// Double click mode: one click alone does what a quick press does, but only once no second click has come.
+function waitForSecond() {
+  cc.waiting = true;
+  const w = ++cc.wait;
+  after(clamp(num("doubleTime", 0.45), 0.2, 1), () => { if (cc.waiting && cc.wait === w) { cc.waiting = false; shortPress(); } });
 }
 function shortPress() {
   if (open) return close();
@@ -491,6 +503,20 @@ hooked(TARGET, ACTION, (self, orig, recognizer) => {
   let took = false;
   try { took = cameraControl(recognizer); } catch (e) { L("camera control", String(e)); took = false; }
   if (!took) return orig();
+});
+// The finger's place while the button is held. Only read during a press this tweak took, and never more than every 25 ms
+// (UIKit sends these about every 7 to 50 ms). The original always runs.
+hooked("_UIAbstractDynamicButtonGestureRecognizer", "_dynamicButtonsChanged:withEvent:", (self, orig, set, event) => {
+  const result = orig();
+  if (!cc.ours) return result;
+  try {
+    const now = Date.now();
+    if (now - lastRead < 25) return result;
+    lastRead = now;
+    const y = readY(set);
+    if (y !== null) moved(y);
+  } catch (e) { if (!warned.has("pos")) { warned.add("pos"); L("finger position", String(e)); } }
+  return result;
 });
 // Observers only: they show which way a real press goes through SpringBoard, and never change it.
 let seen = 0;

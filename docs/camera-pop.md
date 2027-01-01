@@ -1,13 +1,20 @@
-# Camera Pop (jinsb tweak `izip.camera-pop` 0.1.0)
+# Camera Pop (jinsb tweak `izip.camera-pop` 0.2.0)
 
 Camera Control replaces PullOver's always-visible handle. Nothing is on screen until the gesture.
 
-1. Press and hold Camera Control. After the hold time (0.3 s) your recent apps (or favorites) pop out at the right edge.
-2. Slide on Camera Control to move the highlight. If no slide is seen, holding steps through the apps (0.7 s each).
+1. Double click Camera Control and keep the second click held. The apps (recent or favorites) pop out at the right edge. (Setting `The menu opens with`: `Hold` restores the 0.1.0 behavior, a hold of 0.3 s.)
+2. Slide your finger along the button while it is held down to move the highlight. If no slide is seen, holding steps through the apps (0.9 s each; setting).
 3. Let go: the highlighted app opens as a PullOver-style overlay (panel slides in from the right, 50 pt of the screen stays visible).
-4. Quick press (shorter than the hold time): opens Camera as before (setting: Open Camera / Nothing). With the overlay open, a quick press closes it; a hold swaps the app. Tapping the dimmed area also closes.
+4. One click alone: opens Camera as before (setting: Open Camera / Nothing), after waiting 0.45 s for a possible second click. With the overlay open, a single click closes it. Tapping the dimmed area also closes.
 
-Nothing in this tweak has been run on a device. Everything below is a reading of source.
+## What a phone showed (Camera Control Probe 0.3.0, iPhone18,2, iOS 27.0.1)
+
+- SpringBoard's Camera Control recognizer is `SBCaptureHardwareButtonFullPressRecognizer`. Its action is called for full clicks only. Light presses and slides without a click produced no SpringBoard event while Camera was in front (a 23 s gap in the log); Camera handles them. This tweak therefore cannot use a light press or a slide without a click. (The log does not record what the tester did in the gap; the conclusion rests on there being no events.)
+- While the button is clicked, UIKit calls `_dynamicButtonsChanged:withEvent:` about every 50 ms with `_UIDynamicButton` objects: `_position` = `[NaN, y]` (y was -0.19 to 0.09 in three clicks and moved 0.05 to 0.079 during one), `_normalizedForce` about 0.15 to 0.3, `_isTouching`, `_phase`. `_positionDelta` was always `[0,0]`. This tweak reads `_position` y.
+- Not yet seen: the range of y for a real slide, its direction, and whether a finger sliding along a held button moves y across the whole length. The settings `Slide distance per app` (0.12) and `Reverse the slide direction` are the knobs; the log lines `finger y = ...` and `finger y range ...` give the numbers.
+- Haptics: a standard impact feedback on every change of highlight. No native Camera Control haptic call was found (`SBHardwareButtonService setHapticType:buttonKind:` exists, but nothing shows how to call it for this button), and it is not verified that the impact feedback works from SpringBoard.
+
+Everything else below is a reading of source from 0.1.0; only the Camera Control recognizer behavior above was checked on a device.
 
 ## Source and license
 
