@@ -3,17 +3,6 @@
  "description": "Intruder Alert: reacts when someone enters a wrong passcode. Camera Pop (experimental): Camera Control opens your recent apps as a PullOver-style overlay.",
  "packages": [
   {
-   "id": "izip.camera-app-probe",
-   "name": "Camera App Probe",
-   "version": "0.1.0",
-   "author": "IZIP",
-   "description": "Read-only probe that runs inside the Camera app (Apps tab: Camera, Inject). Logs how the app receives a light press, a slide and a click on Camera Control. Changes nothing.",
-   "section": "Diagnostics",
-   "app": "com.apple.camera",
-   "file": "packages/izip.camera-app-probe-0.1.0.json",
-   "sha256": "03c0053db3356e25a312ff44c6a2a351bff890fbc057b5213d9d35dba3269c4d"
-  },
-  {
    "id": "izip.camera-control-probe",
    "name": "Camera Control Probe",
    "version": "0.3.0",
@@ -26,13 +15,13 @@
   {
    "id": "izip.camera-pop",
    "name": "Camera Pop",
-   "version": "0.2.0",
+   "version": "0.3.0",
    "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r",
    "description": "Experimental. Hold Camera Control and your recent apps pop out at the right edge; slide or keep holding to change the highlight, let go to open it as a PullOver-style overlay. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0. Not confirmed on a device.",
    "section": "System",
    "only": "bar",
-   "file": "packages/izip.camera-pop-0.2.0.json",
-   "sha256": "3b52bbd5a61b851475124dd3a15908b6a2f3d9fd25d832d442787240b76ef34e"
+   "file": "packages/izip.camera-pop-0.3.0.json",
+   "sha256": "47cc2dcbe6a70df429be0555dfb902d69c7b618b93d48ba1b4ee1a3cae3db9b4"
   },
   {
    "id": "izip.intruder-alert",

@@ -137,7 +137,7 @@ const swipe = (pos) => ({ __responds: ["translationInView:", "numberOfTouches"],
 
 // ---- package ----
 check("package has the requested id, version and credits", () => {
-  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.2.0");
+  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.3.0");
   for (const w of ["PullOver Pro", "Jond_ie", "c1d3r", "GPL-3.0"]) assert.ok(PKG.description.includes(w) || PKG.author.includes(w), w);
   assert.ok(fs.existsSync(path.join(DIR, "LICENSE")) && /GNU GENERAL PUBLIC LICENSE/.test(fs.readFileSync(path.join(DIR, "LICENSE"), "utf8")));
   assert.ok(/GPL-3\.0/.test(SRC.slice(0, 900)) && /c1d3r/.test(SRC.slice(0, 900)) && /Jond_ie/.test(SRC.slice(0, 900)));
@@ -149,7 +149,7 @@ check("no webhook or secret value is in the tweak", () => { assert.ok(!/discord(
 check("starts with nothing on screen and hooks the Camera Control selectors", () => {
   const w = makeWorld({});
   for (const k of ["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:", "SBCaptureHardwareButton _handleButtonDownAtTimestamp:isAccessibilityEvent:", "SBCaptureHardwareButton _handleButtonUpAtTimestamp:forDownTimestamp:isAccessibilityEvent:", "SpringBoard frontDisplayDidChange:", "_UIAbstractDynamicButtonGestureRecognizer _dynamicButtonsChanged:withEvent:"]) assert.ok(w.hooks[k], k);
-  assert.ok(w.hasLog("[CameraPop] ready 0.2.0"), w.logs.join("\n"));
+  assert.ok(w.hasLog("[CameraPop] ready 0.3.0"), w.logs.join("\n"));
   assert.ok(w.logs.every(l => l.startsWith("[CameraPop]")), w.logs.filter(l => !l.startsWith("[CameraPop]")).join("\n"));
   assert.ok(!w.windowHidden.includes(false), "window was shown at start");
   assert.ok(w.count("addGestureRecognizer:") === 1, "only the backdrop has a recognizer");
@@ -307,7 +307,64 @@ check("double click mode: with the overlay open, a single click closes it after 
   w.press(1, { pressDownTimestamp: 1 }); w.press(3, { pressDownTimestamp: 1 }); w.advance(0.1); w.press(1, { pressDownTimestamp: 2 }); w.press(3, { pressDownTimestamp: 2 }); w.advance(1);
   assert.ok(w.visible()); w.press(1, { pressDownTimestamp: 3 }); w.press(3, { pressDownTimestamp: 3 }); w.advance(1.5); assert.ok(!w.visible()); assert.deepStrictEqual(w.launched, []);
 });
-check("the default trigger is the double click", () => { assert.strictEqual(PKG.prefs.find(x => x.key === "trigger").default, "Double click"); assert.strictEqual(PKG.prefs.find(x => x.key === "slideStepY").default, "0.12"); });
+
+// ---- clicks mode: double click opens, single clicks turn, hold opens the app, double click closes ----
+const CL = { trigger: "Clicks" };
+const K = n => ({ pressDownTimestamp: n });
+const tap = (w, n, gap) => { w.press(1, K(n)); w.advance(0.08); w.press(3, K(n)); if (gap) w.advance(gap); };
+const openMenu = w => { tap(w, 1, 0.1); w.press(1, K(2)); w.advance(0.05); w.press(3, K(2)); };
+const holdOpen = (w, n) => { w.press(1, K(n)); w.advance(0.7); w.press(3, K(n)); w.advance(1); return w.presenters.map(x => x.app); };
+check("clicks: a double click opens the menu and letting go leaves it open; Camera is not opened", () => {
+  const w = makeWorld({ prefs: CL }); openMenu(w);
+  assert.ok(w.visible()); w.advance(3); assert.ok(w.visible(), "still open"); assert.deepStrictEqual(w.launched, []); assert.strictEqual(w.presenters.length, 0);
+});
+check("clicks: each single click moves the highlight one app on, at once, and a hold opens the highlighted app", () => {
+  for (const [clicks, app] of [[0, "com.apple.mobilesms"], [1, "com.apple.mobilesafari"], [2, "com.apple.Maps"]]) {
+    const w = makeWorld({ prefs: CL }); openMenu(w); w.advance(1);
+    for (let i = 0; i < clicks; i++) tap(w, 10 + i, 1);
+    assert.deepStrictEqual(holdOpen(w, 50), [app], String(clicks));
+    assert.ok(!w.visible() || w.presenters.length === 1);
+  }
+});
+check("clicks: the menu wraps around after the last app", () => {
+  const w = makeWorld({ prefs: CL }); openMenu(w); w.advance(1);
+  for (let i = 0; i < 5; i++) tap(w, 10 + i, 1);        // five apps: back to the first
+  assert.deepStrictEqual(holdOpen(w, 50), ["com.apple.mobilesms"]);
+});
+check("clicks: a double click with the menu open closes it and opens nothing; the hold timer does not fire afterwards", () => {
+  const w = makeWorld({ prefs: CL }); openMenu(w); w.advance(1);
+  tap(w, 10, 0.15); w.press(1, K(11)); w.advance(1.5); w.press(3, K(11)); w.advance(1);
+  assert.ok(!w.visible(), "menu gone"); assert.strictEqual(w.presenters.length, 0); assert.ok(w.hasLog("double click: close the menu"));
+  assert.deepStrictEqual(w.launched, []);
+});
+check("clicks: setting 'open the highlighted app' makes the double click open it", () => {
+  const w = makeWorld({ prefs: Object.assign({ menuDouble: "Open the highlighted app" }, CL) }); openMenu(w); w.advance(1);
+  tap(w, 10, 1); tap(w, 11, 0.15); w.press(1, K(12)); w.advance(0.05); w.press(3, K(12)); w.advance(1);
+  assert.deepStrictEqual(w.presenters.map(x => x.app), ["com.apple.mobilesafari"], "the app that was highlighted before the pair");
+});
+check("clicks: a hold opens the app once; letting go afterwards does nothing more", () => {
+  const w = makeWorld({ prefs: CL }); openMenu(w); w.advance(1);
+  w.press(1, K(10)); w.advance(0.7); assert.strictEqual(w.presenters.length, 1, "opened while still held"); w.press(3, K(10)); w.advance(1);
+  assert.strictEqual(w.presenters.length, 1);
+});
+check("clicks: a cancelled press changes nothing", () => {
+  const w = makeWorld({ prefs: CL }); openMenu(w); w.advance(1); w.press(1, K(10)); w.advance(0.1); w.press(4, K(10)); w.advance(2);
+  assert.ok(w.visible()); assert.strictEqual(w.presenters.length, 0);
+});
+check("clicks: the menu closes itself after the set time, but not while a press is held", () => {
+  const w = makeWorld({ prefs: Object.assign({ menuSeconds: 5 }, CL) }); openMenu(w); w.advance(4); assert.ok(w.visible());
+  w.advance(2); assert.ok(!w.visible()); assert.ok(w.hasLog("menu timed out"));
+  const v = makeWorld({ prefs: Object.assign({ menuSeconds: 5 }, CL) }); openMenu(v); v.advance(4); tap(v, 10, 0); v.advance(3); assert.ok(v.visible(), "a click restarts the time"); v.advance(3); assert.ok(!v.visible());
+});
+check("clicks: after the menu is closed, one click opens Camera again after the wait", () => {
+  const w = makeWorld({ prefs: CL }); openMenu(w); w.advance(1); tap(w, 10, 0.15); tap(w, 11, 0.1); w.advance(1); assert.ok(!w.visible());
+  tap(w, 20, 1); assert.deepStrictEqual(w.launched, [["com.apple.camera", false]]);
+});
+check("clicks: one click alone does not open the menu; two slow clicks are two single clicks", () => {
+  const w = makeWorld({ prefs: CL }); tap(w, 1, 1); assert.ok(!w.visible()); assert.strictEqual(w.launched.length, 1); tap(w, 2, 1); assert.ok(!w.visible()); assert.strictEqual(w.launched.length, 2);
+});
+check("clicks: no automatic stepping", () => { const w = makeWorld({ prefs: CL }); openMenu(w); w.advance(5); assert.deepStrictEqual(holdOpen(w, 50), ["com.apple.mobilesms"]); });
+check("the default trigger is Clicks", () => { assert.strictEqual(PKG.prefs.find(x => x.key === "trigger").default, "Clicks"); assert.strictEqual(PKG.prefs.find(x => x.key === "slideStepY").default, "0.12"); });
 check("state 3 without state 1 is logged and left to iOS", () => {
   const w = makeWorld({}); assert.strictEqual(w.press(3), 1); assert.ok(w.hasLog("without state 1"));
 });

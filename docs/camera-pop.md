@@ -1,11 +1,16 @@
-# Camera Pop (jinsb tweak `izip.camera-pop` 0.2.0)
+# Camera Pop (jinsb tweak `izip.camera-pop` 0.3.0)
 
-Camera Control replaces PullOver's always-visible handle. Nothing is on screen until the gesture.
+Camera Control replaces PullOver's always-visible handle. Nothing is on screen until the menu opens.
 
-1. Double click Camera Control and keep the second click held. The apps (recent or favorites) pop out at the right edge. (Setting `The menu opens with`: `Hold` restores the 0.1.0 behavior, a hold of 0.3 s.)
-2. Slide your finger along the button while it is held down to move the highlight. If no slide is seen, holding steps through the apps (0.9 s each; setting).
-3. Let go: the highlighted app opens as a PullOver-style overlay (panel slides in from the right, 50 pt of the screen stays visible).
-4. One click alone: opens Camera as before (setting: Open Camera / Nothing), after waiting 0.45 s for a possible second click. With the overlay open, a single click closes it. Tapping the dimmed area also closes.
+**Clicks (default; setting `Controls`)**
+1. Double click Camera Control: the apps (recent or favorites) pop out at the right edge.
+2. Single click: the highlight moves one app on (wraps around). It moves when the click is let go, so there is no waiting.
+3. Hold a click (0.5 s, setting): the highlighted app opens as a PullOver-style overlay, while you are still holding.
+4. Double click again: the menu closes and nothing opens. (Setting `double click with the menu open`: `Open the highlighted app` opens the one that was highlighted before the pair.)
+5. The menu also closes by itself after 10 s without a click (setting), on a tap on the dimmed area, on lock, Control Center and Cover Sheet.
+6. One click with no menu: Camera opens as before (setting: Open Camera / Nothing), after waiting 0.45 s for a possible second click. With the overlay open, a single click closes it.
+
+`Double click` mode (0.2.0): keep the second click held, slide or wait, let go to open. `Hold` mode (0.1.0): hold one click. Slide reading is only used in those two modes and did not work on the phone in 0.2.0.
 
 ## What a phone showed (Camera Control Probe 0.3.0, iPhone18,2, iOS 27.0.1)
 

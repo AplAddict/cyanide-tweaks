@@ -1,8 +1,9 @@
-// Camera Pop 0.2.0 for jinsb, iOS 27 (iPhones with Camera Control). EXPERIMENTAL: not confirmed on a device.
+// Camera Pop 0.3.0 for jinsb, iOS 27 (iPhones with Camera Control). EXPERIMENTAL: not confirmed on a device.
 //
-// Camera Control replaces PullOver's always-visible handle. Double click it (second click held) and your recent apps (or
-// favorites) pop out at the right edge; slide your finger along the held button (or just keep holding) to move the
-// highlight; let go and the highlighted app opens as a PullOver-style overlay. Nothing is on screen until then.
+// Camera Control replaces PullOver's always-visible handle. Default ("Clicks"): double click it and your recent apps (or
+// favorites) pop out at the right edge; each single click moves the highlight on; hold a click to open the highlighted app
+// as a PullOver-style overlay; double click again to close the menu. Other modes ("Double click": keep the second click held,
+// slide or wait, let go; "Hold") are in the settings. Nothing is on screen until the menu opens.
 //
 // Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), which is based on PullOver by c1d3r (Will Smillie).
 // Both are GPL-3.0, and so is this file (see LICENSE next to it). What is taken from PullOver Pro, with changes: the app
@@ -12,7 +13,7 @@
 // What is known from source and what is a guess is listed in docs/camera-pop.md. Every line this tweak logs starts with
 // "[CameraPop]" and the first presses are logged in detail so that a guess can be replaced by what was seen.
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
@@ -42,7 +43,7 @@ let pop = null;                             // the popup: { view, tag, label, ro
 let hosted = null;                          // { app, view, presenter, scene, forward, keyboard }
 let openId = 0, made = 0, testId = 0;
 // One Camera Control press. id changes at the end of each press so that timers of an earlier one do nothing.
-const cc = { ours: false, id: 0, shown: false, slide: false, anchor: null, base: 0, key: null, t0: 0, second: false, waiting: false, wait: 0, lo: null, hi: null, lastLogged: 0 };
+const cc = { menuPrev: -1, inMenu: false, done: false, menuTap: 0, menuTimer: 0, ours: false, id: 0, shown: false, slide: false, anchor: null, base: 0, key: null, t0: 0, second: false, waiting: false, wait: 0, lo: null, hi: null, lastLogged: 0 };
 
 // The block-based animation methods can't be used from a script.
 function animate(seconds, curve, change) {
@@ -392,7 +393,9 @@ function eligible() {
   if (has(phone, "incomingCallExists") && phone.incomingCallExists()) return "a call is coming in";
   return null;
 }
-const doubleMode = () => pref("trigger") !== "Hold";
+const mode = () => { const v = pref("trigger"); return v === "Hold" || v === "Double click" ? v : "Clicks"; };
+const doubleMode = () => mode() !== "Hold";
+const clicksMode = () => mode() === "Clicks";      // double click opens; clicks turn; hold opens the app; double click closes
 function pressKey(r) { try { const k = r.call("pressDownTimestamp"); return k === null || k === undefined ? null : String(k); } catch (e) { return null; } }
 function cameraControl(r) {
   const state = r.state();
@@ -418,14 +421,51 @@ function begin(key) {
   const id = ++cc.id;
   const second = doubleMode() && cc.waiting;              // a second click inside the double click time
   cc.waiting = false; cc.wait++;                           // the pending quick-press action, if any, is cancelled
-  Object.assign(cc, { ours: true, key, t0: Date.now(), shown: false, slide: false, anchor: null, base: 0, lo: null, hi: null, second });
+  Object.assign(cc, { ours: true, key, t0: Date.now(), shown: false, slide: false, anchor: null, base: 0, lo: null, hi: null, second, inMenu: false, done: false });
+  if (clicksMode() && pop) return beginInMenu(id);
   if (second) { L("double click: menu"); engage(); return; }
   if (!doubleMode()) after(num("holdDelay", 0.3), () => { if (cc.ours && cc.id === id && !cc.shown) engage(); });
 }
 // The menu opens: pop the apps out.
 function engage() {
   cc.shown = showPopup();
-  if (cc.shown && !cc.slide) cycle(cc.id);
+  if (cc.shown && clicksMode()) { cc.menuTap = 0; armMenuTimer(); }
+  else if (cc.shown && !cc.slide) cycle(cc.id);
+}
+// Clicks mode, menu already open. A press that follows a click by less than the double click time closes the menu (or opens
+// the highlighted app, by setting) at once; a press held longer than the hold time opens the highlighted app; a quick single
+// click moves the highlight on when it is let go (no waiting: a second click then only closes what was turned a step).
+function beginInMenu(id) {
+  cc.inMenu = true;
+  const quick = cc.menuTap && Date.now() - cc.menuTap < clamp(num("doubleTime", 0.45), 0.2, 1) * 1000;
+  if (quick) {
+    cc.menuTap = 0; cc.done = true;
+    const p = pop, app = p && p.apps[cc.menuPrev >= 0 && cc.menuPrev < p.apps.length ? cc.menuPrev : p.index];   // what was highlighted before the first click of the pair turned it
+    L("double click: " + (pref("menuDouble") === "Open the highlighted app" ? "open the highlighted app" : "close the menu"));
+    hidePopup();
+    if (pref("menuDouble") === "Open the highlighted app" && app) openApp(app);
+    return;
+  }
+  after(clamp(num("openHold", 0.5), 0.3, 1.5), () => {
+    if (!cc.ours || cc.id !== id || !pop || cc.done) return;
+    cc.done = true;
+    const p = pop, app = p.apps[p.index];
+    L("hold: open the highlighted app");
+    hidePopup();
+    if (app) openApp(app);
+  });
+}
+function finishInMenu(ended) {
+  if (cc.done || !ended || !pop) return;
+  cc.menuPrev = pop.index;
+  highlight((pop.index + 1) % pop.apps.length);
+  cc.menuTap = Date.now();
+  armMenuTimer();
+}
+// The menu does not stay for ever: it goes after some seconds without a click.
+function armMenuTimer() {
+  const t = ++cc.menuTimer, secs = clamp(num("menuSeconds", 10), 3, 60);
+  after(secs, () => { if (cc.menuTimer === t && pop && !cc.ours) { L("menu timed out"); hidePopup(); } });
 }
 // Without a slide, holding steps through the apps, so that something works with the press alone.
 function cycle(id) {
@@ -469,6 +509,8 @@ function moved(y) {
 function finish(ended) {
   const p = pop, shown = cc.shown, second = cc.second;
   cc.id++; cc.ours = false;
+  if (cc.inMenu) return finishInMenu(ended);
+  if (shown && clicksMode()) { if (cc.lo !== null) L("finger y range", fmt(cc.lo), "to", fmt(cc.hi), cc.slide ? "(slide used)" : "(no slide)"); return; }
   if (!shown) {
     if (!ended) return;
     if (doubleMode() && !second) return waitForSecond();

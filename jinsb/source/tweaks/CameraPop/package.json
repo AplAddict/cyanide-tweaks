@@ -1,7 +1,7 @@
 {
   "id": "izip.camera-pop",
   "name": "Camera Pop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r",
   "section": "System",
   "only": "bar",
@@ -9,7 +9,7 @@
   "prefs": [
     {
       "kind": "note",
-      "title": "Double click Camera Control and keep the second click held: the apps pop out. Slide your finger along the button to move the highlight (it needs the click held down). Let go to open the highlighted app over the one you are in. One click alone opens Camera as usual, after a short wait. Light presses and slides without a click are not seen by SpringBoard, so they cannot be used."
+      "title": "Clicks (default): double click Camera Control and the apps pop out. Single clicks move the highlight on, one app at a time. Hold a click to open the highlighted app over the one you are in. Double click again to close the menu. One click alone opens Camera as usual, after a short wait. 'Double click' mode: keep the second click held and slide (or wait) and let go to open the app. 'Hold' mode: hold a click. Light presses and slides without a click are not seen by SpringBoard."
     },
     {
       "key": "source",
@@ -38,17 +38,46 @@
     },
     {
       "key": "trigger",
-      "title": "The menu opens with",
+      "title": "Controls",
       "kind": "choice",
-      "default": "Double click",
+      "default": "Clicks",
       "options": [
+        "Clicks",
         "Double click",
         "Hold"
       ]
     },
     {
+      "key": "menuDouble",
+      "title": "Clicks mode: double click with the menu open",
+      "kind": "choice",
+      "default": "Close the menu",
+      "options": [
+        "Close the menu",
+        "Open the highlighted app"
+      ]
+    },
+    {
+      "key": "openHold",
+      "title": "Clicks mode: hold time to open the highlighted app (seconds)",
+      "kind": "slider",
+      "default": 0.5,
+      "min": 0.3,
+      "max": 1.2,
+      "step": 0.05
+    },
+    {
+      "key": "menuSeconds",
+      "title": "Clicks mode: the menu closes by itself after (seconds)",
+      "kind": "slider",
+      "default": 10,
+      "min": 3,
+      "max": 30,
+      "step": 1
+    },
+    {
       "key": "doubleTime",
-      "title": "Time to wait for the second click (seconds)",
+      "title": "Double click time: how long a second click may take (seconds)",
       "kind": "slider",
       "default": 0.45,
       "min": 0.25,

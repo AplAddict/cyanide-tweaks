@@ -131,6 +131,6 @@ If a log is too long, turn "Max log lines per second" down to 10 and repeat.
 
 Not pushed, not installed anywhere, nothing run on a device.
 
-## Camera App Probe 0.1.0 (runs inside the Camera app)
+## Camera App Probe: dropped
 
-Why: in the Camera Control Probe 0.3.0 log SpringBoard saw full clicks only; light press and slide went to Camera. This probe has `"app": "com.apple.camera"`, so jinsb injects it into the Camera app (Log tab: Inject; Apps tab: Camera, Inject). It logs UIKit events that reach the app (`UIApplication sendEvent:` other than touches), the UIKit dynamic-button recognizer calls with the values they carry, and a scan of the views for interactions and recognizers (AVCaptureEventInteraction and the like). Classes found are dumped and their relevant methods hooked (pass-through). Gestures are separated by `---- gap N s ----` lines. Not yet run on a device; running inside a system app is unproven.
+An in-app probe for `com.apple.camera` was published as 0.1.0 and removed again: jinsb answers "Apps that come with iOS are not supported." (`AppInject.m`: no data container, no entry). Injecting into Camera needs a change in the jinsb app itself. Light press and slide on Camera Control therefore stay unreadable.
