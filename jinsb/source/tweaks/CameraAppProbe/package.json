@@ -1,0 +1,33 @@
+{
+  "id": "izip.camera-app-probe",
+  "name": "Camera App Probe",
+  "version": "0.1.0",
+  "author": "IZIP",
+  "section": "Diagnostics",
+  "app": "com.apple.camera",
+  "description": "Read-only probe that runs inside the Camera app (Apps tab: Camera, Inject). Logs how the app receives a light press, a slide and a click on Camera Control. Changes nothing.",
+  "prefs": [
+    {
+      "kind": "note",
+      "title": "Log tab: Inject. Apps tab: Camera, Inject. In Camera do a light press, wait 2 seconds, a slide, wait, a click, wait. Then share the log."
+    },
+    {
+      "key": "logging",
+      "title": "Logging (turn off to silence the probe)",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "events",
+      "title": "Log UIKit events that reach the app (not touches)",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "hookFound",
+      "title": "Also log calls on button or slider classes the scan finds",
+      "kind": "switch",
+      "default": true
+    }
+  ]
+}

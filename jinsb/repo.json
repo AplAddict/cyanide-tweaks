@@ -3,6 +3,17 @@
  "description": "Intruder Alert: reacts when someone enters a wrong passcode. Camera Pop (experimental): Camera Control opens your recent apps as a PullOver-style overlay.",
  "packages": [
   {
+   "id": "izip.camera-app-probe",
+   "name": "Camera App Probe",
+   "version": "0.1.0",
+   "author": "IZIP",
+   "description": "Read-only probe that runs inside the Camera app (Apps tab: Camera, Inject). Logs how the app receives a light press, a slide and a click on Camera Control. Changes nothing.",
+   "section": "Diagnostics",
+   "app": "com.apple.camera",
+   "file": "packages/izip.camera-app-probe-0.1.0.json",
+   "sha256": "03c0053db3356e25a312ff44c6a2a351bff890fbc057b5213d9d35dba3269c4d"
+  },
+  {
    "id": "izip.camera-control-probe",
    "name": "Camera Control Probe",
    "version": "0.3.0",
