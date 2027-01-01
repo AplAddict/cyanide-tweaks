@@ -16,8 +16,7 @@ VERSION_FILE = SRC / "VERSION"
 TYPES = {"switch", "text", "color", "slider", "number"}
 
 
-GROUPS = ["General", "Reaction", "Clipboard", "Discord", "ntfy", "Pushover", "Telegram", "Slack",
-          "Gotify", "Email", "Webhook", "Advanced"]
+GROUPS = ["🔧", "🚨", "📋", "🌐", "🧪"]
 
 
 def main() -> int:
@@ -45,14 +44,16 @@ def main() -> int:
         if var in seen:
             errors.append(f"settings.params:{n}: duplicate var {var}")
         seen[var] = n
-        group = label.split(" \u00b7 ")[0]
+        group = label.split(" ")[0]
         if group not in GROUPS:
-            errors.append(f"settings.params:{n}: label {label!r} must start with one of {GROUPS} + ' \u00b7 '")
+            errors.append(f"settings.params:{n}: label {label!r} must start with one of {GROUPS} + a space")
         else:
             gi = GROUPS.index(group)
             if gi < last_group:
                 errors.append(f"settings.params:{n}: group {group} is out of order")
             last_group = max(last_group, gi)
+        if len(label) > (12 if kind == "slider" else 24):
+            errors.append(f"settings.params:{n}: label {label!r} is too long for Cyanide's row (it truncates)")
         kinds[var] = kind
         params.append(line)
     reg = []

@@ -1,35 +1,35 @@
-# Order here is the order shown in Cyanide. Labels are "Group · Name"; the build fails if a group is out of order.
-// @param: switch | iaEnabled | General · Enabled | true
-// @param: switch | iaTestOnApply | General · Send a test alert on Apply | false
-// @param: text | iaTemplate | General · Message template | {deviceName}: {failedAttemptCount} wrong passcode attempt(s) at {time}
-// @param: switch | iaLocation | General · Include location | false
-// @param: switch | iaResetAlert | General · Alert when the counter resets | true
-// @param: switch | iaBlockedAlert | General · Alert on lockout | true
-// @param: switch | iaPopup | Reaction · Full-screen warning | false
-// @param: text | iaPopupText | Reaction · Warning text | WRONG PASSCODE
-// @param: slider | iaPopupSeconds | Reaction · Warning seconds | 4 | 1-30
-// @param: switch | iaFlash | Reaction · Screen flash + haptic | false
-// @param: switch | iaWiggle | Reaction · Icons dance | false
-// @param: slider | iaWiggleSeconds | Reaction · Dance seconds | 8 | 1-60
-// @param: switch | iaClipboard | Clipboard · Copy alert to Universal Clipboard | false
-// @param: text | iaDiscordUrl | Discord · Webhook URL | 
-// @param: text | iaNtfyTopic | ntfy · Topic | 
-// @param: text | iaNtfyServer | ntfy · Server | https://ntfy.sh
-// @param: text | iaNtfyToken | ntfy · Access token | 
-// @param: text | iaPushoverUser | Pushover · User key | 
-// @param: text | iaPushoverToken | Pushover · API token | 
-// @param: text | iaTelegramToken | Telegram · Bot token | 
-// @param: text | iaTelegramChat | Telegram · Chat id | 
-// @param: text | iaSlackUrl | Slack · Webhook URL | 
-// @param: text | iaGotifyServer | Gotify · Server | 
-// @param: text | iaGotifyToken | Gotify · App token | 
-// @param: text | iaEmailRelay | Email · Relay URL | 
-// @param: text | iaEmailTo | Email · To | 
-// @param: text | iaEmailToken | Email · Relay token | 
-// @param: text | iaWebhookUrl | Webhook · URL | 
-// @param: text | iaWebhookFormat | Webhook · Body (json, form or text) | json
-// @param: text | iaWebhookHeader | Webhook · Header (Name: value) | 
-// @param: slider | iaPollMs | Advanced · Check interval (ms) | 1000 | 250-5000
-// @param: slider | iaCooldown | Advanced · Alert cooldown (s) | 30 | 0-600
-// @param: text | iaStateSel | Advanced · State getter | state
-// @param: text | iaCountSel | Advanced · Counter getter | failedAttemptCount
+# Cyanide shows one flat list (no section headers), so the emoji prefix is the grouping: 🔧 General, 🚨 Reaction, 📋 Clipboard, 🌐 Network channel, 🧪 Advanced. Keep labels short: sliders truncate at ~10 characters.
+// @param: switch | iaEnabled | 🔧 Enabled | true
+// @param: switch | iaTestOnApply | 🔧 Test alert on Apply | false
+// @param: text | iaTemplate | 🔧 Message | {deviceName}: {failedAttemptCount} wrong passcode attempt(s) at {time}
+// @param: switch | iaLocation | 🔧 Include location | false
+// @param: switch | iaResetAlert | 🔧 Alert on reset | true
+// @param: switch | iaBlockedAlert | 🔧 Alert on lockout | true
+// @param: switch | iaPopup | 🚨 Full-screen warning | false
+// @param: text | iaPopupText | 🚨 Warning text | WRONG PASSCODE
+// @param: slider | iaPopupSeconds | 🚨 Warn secs | 4 | 1-30
+// @param: switch | iaFlash | 🚨 Flash + haptic | false
+// @param: switch | iaWiggle | 🚨 Icons dance | false
+// @param: slider | iaWiggleSeconds | 🚨 Dance secs | 8 | 1-60
+// @param: switch | iaClipboard | 📋 Copy to clipboard | false
+// @param: text | iaDiscordUrl | 🌐 Discord URL | 
+// @param: text | iaNtfyTopic | 🌐 ntfy topic | 
+// @param: text | iaNtfyServer | 🌐 ntfy server | https://ntfy.sh
+// @param: text | iaNtfyToken | 🌐 ntfy token | 
+// @param: text | iaPushoverUser | 🌐 Pushover user | 
+// @param: text | iaPushoverToken | 🌐 Pushover token | 
+// @param: text | iaTelegramToken | 🌐 Telegram token | 
+// @param: text | iaTelegramChat | 🌐 Telegram chat | 
+// @param: text | iaSlackUrl | 🌐 Slack URL | 
+// @param: text | iaGotifyServer | 🌐 Gotify server | 
+// @param: text | iaGotifyToken | 🌐 Gotify token | 
+// @param: text | iaEmailRelay | 🌐 Email relay | 
+// @param: text | iaEmailTo | 🌐 Email to | 
+// @param: text | iaEmailToken | 🌐 Email token | 
+// @param: text | iaWebhookUrl | 🌐 Webhook URL | 
+// @param: text | iaWebhookFormat | 🌐 Webhook body | json
+// @param: text | iaWebhookHeader | 🌐 Webhook header | 
+// @param: slider | iaPollMs | 🧪 Poll ms | 1000 | 250-5000
+// @param: slider | iaCooldown | 🧪 Cooldown s | 30 | 0-600
+// @param: text | iaStateSel | 🧪 State getter | state
+// @param: text | iaCountSel | 🧪 Counter getter | failedAttemptCount

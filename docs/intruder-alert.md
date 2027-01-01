@@ -42,8 +42,10 @@ Not verified on device, and why:
 
 ## Settings
 
-34 rows, grouped by label prefix in this order: General, Reaction, Clipboard,
-then one group per network channel, then Advanced.
+34 rows in one flat list. Cyanide's `@param` format has no section headers, so the
+emoji prefix is the grouping, in this order: 🔧 General, 🚨 Reaction, 📋 Clipboard,
+🌐 network channels, 🧪 Advanced. Labels are short because Cyanide truncates long
+ones (sliders at about 10 characters); the build rejects longer labels.
 
 - **Channels turn on by themselves.** Fill in a channel's URL, topic or token and
   it is active; leave it blank and it is off. A half-filled channel is reported

@@ -215,16 +215,17 @@ check("effect failures are visible in the log", () => {
 check("settings list is grouped, ordered, and compact", () => {
     const params = SCRIPT.split("\n").filter(l => l.startsWith("// @param:")).map(l => l.split("|").map(x => x.trim()));
     const labels = params.map(p => p[2]);
-    const groups = ["General", "Reaction", "Clipboard", "Discord", "ntfy", "Pushover", "Telegram", "Slack", "Gotify", "Email", "Webhook", "Advanced"];
+    const groups = ["🔧", "🚨", "📋", "🌐", "🧪"];
     let last = -1;
     for (const label of labels) {
-        const g = groups.indexOf(label.split(" \u00b7 ")[0]);
+        const g = groups.indexOf(label.split(" ")[0]);
         assert.ok(g !== -1, "label without a known group: " + label);
         assert.ok(g >= last, "group out of order at: " + label);
         last = g;
     }
     assert.strictEqual(new Set(labels).size, labels.length, "duplicate labels");
     assert.ok(params.length <= 36, "too many settings: " + params.length);
+    for (const p of params) assert.ok([...p[2]].length <= (p[0].endsWith("slider") ? 12 : 24), "label too long for the row: " + p[2]);
     for (const p of params) if (p[0].endsWith("slider")) assert.ok(/^\d+-\d+$/.test(p[4]), "slider without range: " + p[2]);
     assert.ok(!/@param: number/.test(SCRIPT), "number params render as a 0-1 slider on device");
 });
