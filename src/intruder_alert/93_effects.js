@@ -85,7 +85,7 @@ IA.effects.register({
     stop: function () { torchOff(); }
 });
 
-var alarmState = { player: 0, timer: null };
+var alarmState = { player: 0, timer: null, sess: 0, prevCat: 0 };
 var ALARM_FALLBACKS = [
     "/System/Library/Audio/UISounds/alarm.caf",
     "/System/Library/Audio/UISounds/low_power.caf",
@@ -95,6 +95,11 @@ var ALARM_FALLBACKS = [
 function alarmStop() {
     if (alarmState.player) { IA.util.msgMain(alarmState.player, "stop"); IA.util.msgMain(alarmState.player, "release"); }
     alarmState.player = 0;
+    if (alarmState.sess) {
+        IA.util.msgMain(alarmState.sess, "setActive:error:", 0, 0);
+        if (IA.util.isPtr(alarmState.prevCat)) { IA.util.msgMain(alarmState.sess, "setCategory:error:", alarmState.prevCat, 0); IA.util.msgMain(alarmState.prevCat, "release"); }
+        alarmState.sess = 0; alarmState.prevCat = 0;
+    }
 }
 
 IA.effects.register({
@@ -116,9 +121,23 @@ IA.effects.register({
         if (!IA.util.isPtr(player)) return { ok: false, detail: "AVAudioPlayer could not open " + path };
         var missing = probe(player, ["prepareToPlay", "setNumberOfLoops:", "play", "stop"]);
         if (missing.length) return { ok: false, detail: "player lacks " + missing.join(", ") };
-        // Do not alter SpringBoard's global audio session or device volume.
-        // AVAudioPlayer may be silent under the silent switch; phone proof required.
-        var audioNote = "system audio session/volume unchanged";
+        // Silent switch: the ringer switch mutes every category except Playback. With "Override
+        // silent" on, switch SpringBoard's shared session to Playback and put the old category
+        // back when the alarm ends. Device volume is never changed (r_msg2 cannot pass a float).
+        var audioNote = "silent switch respected";
+        alarmState.sess = 0; alarmState.prevCat = 0;
+        if (cfg.override) {
+            var sess = IA.util.clsMsg("AVAudioSession", "sharedInstance");
+            if (IA.util.isPtr(sess) && IA.util.responds(sess, "setCategory:error:") && IA.util.responds(sess, "category")) {
+                var prev = IA.util.msgMain(sess, "category");
+                if (IA.util.isPtr(prev)) IA.util.msgMain(prev, "retain");
+                IA.util.msgMain(sess, "setCategory:error:", IA.util.ns("AVAudioSessionCategoryPlayback"), 0);
+                IA.util.msgMain(sess, "setActive:error:", 1, 0);
+                var nowCat = IA.util.str(IA.util.msgMain(sess, "category"), 40);
+                if (nowCat === "AVAudioSessionCategoryPlayback") { alarmState.sess = sess; alarmState.prevCat = prev; audioNote = "silent switch overridden (playback session)"; }
+                else audioNote = "silent override FAILED (category is " + (nowCat || "unknown") + ")";
+            } else audioNote = "silent override unavailable (no AVAudioSession)";
+        }
         IA.util.msgMain(player, "setNumberOfLoops:", 1000);
         IA.util.msgMain(player, "prepareToPlay");
         if (!IA.util.num(IA.util.msgMain(player, "play"))) { IA.util.msgMain(player, "release"); return { ok: false, detail: "play returned NO for " + path }; }

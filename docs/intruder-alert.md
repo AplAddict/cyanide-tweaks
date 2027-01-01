@@ -45,39 +45,33 @@ Not verified on device, and why:
 
 ## Settings
 
-36 rows in one flat list. Cyanide's `@param` format has no section headers, so the
-emoji prefix is the grouping, in this order: 🔧 General, 🚨 Reaction, 📋 Clipboard,
-🌐 network channels, 🧪 Advanced. Labels are short because Cyanide truncates long
-ones (sliders at about 10 characters); the build rejects longer labels.
+19 rows in one flat list. Cyanide's `@param` format has no section headers, so the
+emoji prefix is the grouping: 🔧 General, 🚨 Reaction, 📋 Clipboard, 🌐 Network.
+Labels are short because Cyanide truncates long ones; the build rejects longer labels.
 
-- **Channels turn on by themselves.** Fill in a channel's URL, topic or token and
-  it is active; leave it blank and it is off. A half-filled channel is reported
-  in the log instead of being ignored. The Cyanide log channel is always on.
-- **Reactions** are the only on-device effects: haptic buzz (up to 10 pulses),
-  flashlight blink (1-10 s) and a loud alarm (1-60 s).
-- **Thresholds.** Three sliders choose the wrong-attempt number that triggers
-  each part: *Alert at* (log and network channels), *React at* (haptic, flashlight)
-  and *Alarm at* (the alarm, default 3). The attempt that reaches a reaction or
-  alarm threshold always gets through the alert cooldown. Reactions never fire
-  on a correct unlock, and the test alert ignores thresholds.
-- **Loud alarm.** Plays a sound file through AVAudioPlayer with a playback audio
-  session, looped and stopped after the chosen seconds. It uses *Alarm file path*
-  if set, otherwise the first of three system sounds that exists. `r_msg2` cannot
-  pass a float, so it cannot set the volume; *Alarm max vol* instead steps the
-  hardware volume; the option was removed. The alarm leaves SpringBoard audio
-  session and system volume unchanged. It may not play through the silent switch.
-  None of this has run on a phone yet.
-- **Sliders** have explicit ranges and are rounded to whole numbers. `number`
-  params are not used: Cyanide renders them as a 0-1 slider.
-- **Advanced** holds the check interval, the alert cooldown, and the two selector
-  names. Their defaults are the ones confirmed on iPhone18,2 / 27.0.1.
+- **Channels turn on by themselves.** Fill in a URL or topic and the channel is
+  active; leave it blank and it is off. Channels: Discord webhook, ntfy, and a
+  generic JSON webhook. The Cyanide log is always on.
+- **Reactions:** haptic buzz (up to 10 pulses), flashlight blink (1-10 s) and a
+  loud alarm (1-60 s). Three sliders choose the wrong-attempt number for each
+  part: *Alert at* (log and network), *React at* (haptic, flashlight) and *Alarm
+  at* (alarm, default 3). The attempt that reaches a threshold always gets through
+  the cooldown. Reactions never fire on a correct unlock; the test alert ignores
+  thresholds.
+- **Loud alarm.** AVAudioPlayer loops a sound file, then stops. It uses *Alarm file
+  path* if set, otherwise the first of three system sounds that exists.
+  *Override silent* (on by default) switches SpringBoard's shared audio session to
+  the Playback category, which the ringer switch does not mute, and puts the old
+  category back when the alarm ends. The log says whether the category really
+  changed. Device volume is never changed (`r_msg2` cannot pass a float), so a
+  low media volume still makes a quiet alarm.
+- **Removed in 0.5.0:** Pushover, Telegram, Slack, Gotify, email relay, ntfy
+  server/token, webhook body/header, include location (it always returned null),
+  lockout toggle (always on), poll interval, and the two selector names. Their
+  defaults are unchanged: poll 1000 ms and the confirmed `SBFMobileKeyBag` chain.
 
 Message template placeholders: `{deviceName}`, `{device}`, `{os}`, `{time}`,
 `{failedAttemptCount}`, `{previousCount}`, `{maxAttempts}`, `{trigger}`.
-
-Network channels: Discord, ntfy, Pushover, Telegram, Slack, Gotify, email through
-an HTTPS relay, and a generic webhook (json, form or text body, optional
-`Name: value` header). None can send on Cyanide 2.0.12 (see above).
 
 ## Layout
 

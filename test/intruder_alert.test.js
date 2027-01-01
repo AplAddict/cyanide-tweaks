@@ -31,23 +31,10 @@ check("arms with defaults: log channel only, no settings touched", () => {
     assert.ok(global.calls.some(c => c.timer && c.timer.ms === 1000));
 });
 
-check("arms on the verified selector and honours the poll interval", () => {
-    boot({ iaPollMs: 500 });
-    assert.ok(global.calls.some(c => c.timer && c.timer.ms === 500));
-});
-
 check("slider values are rounded to whole numbers", () => {
-    boot({ iaPollMs: 1000.6, iaCooldown: 29.7 });
-    assert.ok(global.calls.some(c => c.timer && c.timer.ms === 1001), JSON.stringify(global.calls.filter(c => c.timer).map(c => c.timer.ms)));
+    boot({ iaCooldown: 29.7 });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("cooldown 30s"), logs);
-});
-
-check("bad counter selector does not arm", () => {
-    boot({ iaCountSel: "noSuchSelector" });
-    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("not armed"), logs);
-    assert.ok(!global.calls.some(c => c.timer));
 });
 
 check("disabled master switch does nothing", () => {
@@ -84,19 +71,6 @@ check("ntfy topic is validated and its server defaults to ntfy.sh", () => {
     assert.strictEqual(ctx.IA.config.current.channels.ntfy.server, "https://ntfy.sh");
 });
 
-check("email relay must be https and addressed", () => {
-    boot({ iaEmailRelay: "http://x", iaEmailTo: "not-an-email" });
-    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("relay URL must be https"), logs);
-    assert.ok(logs.includes("not an email address"), logs);
-});
-
-check("webhook header must be 'Name: value'", () => {
-    boot({ iaWebhookUrl: "https://hooks.example.com/x", iaWebhookHeader: "no colon here" });
-    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("header must look like Name: value"), logs);
-});
-
 check("webhook URL token never reaches the log", () => {
     boot({ iaWebhookUrl: "https://hooks.example.com/x/SUPERSECRETTOKEN", iaTestOnApply: true });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
@@ -119,12 +93,6 @@ check("clipboard channel writes the pasteboard", () => {
             global.__classes.UIPasteboard = { __ptr: put({ cls: "UIPasteboard", responds: ["generalPasteboard"], handlers: { "generalPasteboard": () => pb } }) };
         } });
     assert.ok(global.calls.some(c => c.sel === "setString:"), JSON.stringify(global.calls.filter(c=>c.sel)));
-});
-
-check("poll interval out of range is rejected", () => {
-    boot({ iaPollMs: 10 });
-    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("poll interval must be"), logs);
 });
 
 check("tick alerts once per rise and respects cooldown", () => {
@@ -155,33 +123,6 @@ check("format helpers escape JSON and encode queries", () => {
     assert.deepStrictEqual(JSON.parse(j).b, [1, null, true]);
     assert.strictEqual(ctx.IA.format.query({ q: "a b", n: 2 }), "q=a%20b&n=2");
     assert.strictEqual(ctx.IA.format.render("{a.b}-{c}", { a: { b: 5 } }), "5-");
-});
-
-check("pushover, telegram, slack and gotify each reject bad credentials", () => {
-    const cases = [
-        [{ iaPushoverUser: "short", iaPushoverToken: "x" }, "user key must be 30"],
-        [{ iaTelegramToken: "nope", iaTelegramChat: "abc" }, "bot token looks wrong"],
-        [{ iaSlackUrl: "https://example.com/hook" }, "hooks.slack.com"],
-        [{ iaGotifyServer: "http://g", iaGotifyToken: "tok" }, "server must be https"],
-    ];
-    for (const [g, needle] of cases) {
-        boot(g);
-        const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-        assert.ok(logs.includes(needle), needle + " not found in:\n" + logs);
-        assert.ok(!global.calls.some(c => c.timer), "armed despite bad config");
-    }
-});
-
-check("a half-filled channel is reported, not silently ignored", () => {
-    boot({ iaTelegramToken: "123456:ABCDEFghijklmnopqrstuvwxyz0123456789" });
-    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("chat id must be a number"), logs);
-});
-
-check("a valid pushover config arms", () => {
-    boot({ iaPushoverUser: "u".repeat(30), iaPushoverToken: "a".repeat(30) });
-    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("detector ready"), logs);
 });
 
 function installHaptic(opts) {
@@ -294,7 +235,12 @@ function installAlarm(opts) {
         handlers: { "play": () => opts.playFails ? "0x0" : "0x1" } });
     const raw = put({ kind: "PlayerRaw", responds: ["initWithContentsOfURL:error:"], handlers: { "initWithContentsOfURL:error:": () => opts.openFails ? 0 : player } });
     global.__classes.AVAudioPlayer = { __ptr: put({ cls: "AVAudioPlayer", responds: ["alloc"], handlers: { "alloc": () => raw } }) };
-    const sess = put({ kind: "Sess", responds: ["setCategory:error:", "setActive:error:"], handlers: {} });
+    const cat = { cur: "AVAudioSessionCategorySoloAmbient" };
+    global.__sessCat = cat;
+    const catObj = () => put({ str: cat.cur, responds: ["length", "characterAtIndex:", "retain", "release"], handlers: { "length": () => "0x" + cat.cur.length.toString(16), "characterAtIndex:": (i) => "0x" + cat.cur.charCodeAt(i).toString(16) } });
+    const sess = put({ kind: "Sess", responds: ["setCategory:error:", "setActive:error:", "category"], handlers: {
+        "category": () => catObj(),
+        "setCategory:error:": (c) => { if (!opts.sessionRefuses) { const o = global.__heap.get(c); cat.cur = o.str !== undefined ? o.str : cat.cur; } return "0x1"; } } });
     global.__classes.AVAudioSession = { __ptr: put({ cls: "AVAudioSession", responds: ["sharedInstance"], handlers: { "sharedInstance": () => sess } }) };
     if (opts.volume) {
         const vc = put({ kind: "VC", responds: ["increaseVolume"], handlers: {} });
@@ -316,7 +262,7 @@ check("alarm prefers the user's file, plays it, and is time-capped", () => {
     const r = run("alarm", ctx, { file: "/var/mobile/mine.m4a", seconds: 9999, maxVolume: true });
     assert.strictEqual(r.ok, true, r.detail);
     assert.ok(r.detail.includes("/var/mobile/mine.m4a") && /60s/.test(r.detail), r.detail);
-    assert.ok(/system audio session\/volume unchanged/.test(r.detail), r.detail);
+    assert.ok(/silent switch respected/.test(r.detail), r.detail);
     const c = global.calls.slice(before);
     assert.strictEqual(c.filter(k => k.sel === "increaseVolume").length, 0);
     assert.ok(c.some(k => k.sel === "play"));
@@ -334,13 +280,30 @@ check("alarm does not claim success when play fails, and does not stack", () => 
     assert.ok(/already playing/.test(run("alarm", ctx).detail));
 });
 
-check("alarm leaves SpringBoard audio session and device volume alone", () => {
+check("alarm respects the silent switch unless override is on, and never touches volume", () => {
     const ctx = boot({ iaAlarm: true, __install: () => installAlarm({ volume: true }) });
     const before = global.calls.length;
-    const r = run("alarm", ctx);
+    const r = run("alarm", ctx, { override: false });
     assert.strictEqual(r.ok, true);
-    assert.ok(/system audio session\/volume unchanged/.test(r.detail), r.detail);
-    assert.ok(!global.calls.slice(before).some(c => ["increaseVolume", "setCategory:error:", "setActive:error:"].includes(c.sel)));
+    assert.ok(/silent switch respected/.test(r.detail), r.detail);
+    assert.ok(!global.calls.slice(before).some(c => ["increaseVolume", "setCategory:error:"].includes(c.sel)));
+});
+
+check("override silent switches to the playback category and restores the old one", () => {
+    const ctx = boot({ iaAlarm: true, __install: () => installAlarm({}) });
+    const r = run("alarm", ctx, { override: true, seconds: 5 });
+    assert.strictEqual(r.ok, true, r.detail);
+    assert.ok(/silent switch overridden/.test(r.detail), r.detail);
+    assert.strictEqual(global.__sessCat.cur, "AVAudioSessionCategoryPlayback");
+    ctx.IA.effects.get("alarm").stop();
+    assert.strictEqual(global.__sessCat.cur, "AVAudioSessionCategorySoloAmbient");
+});
+
+check("override silent reports failure when the category did not change", () => {
+    const ctx = boot({ iaAlarm: true, __install: () => installAlarm({ sessionRefuses: true }) });
+    const r = run("alarm", ctx, { override: true });
+    assert.ok(/silent override FAILED/.test(r.detail), r.detail);
+    ctx.IA.effects.get("alarm").stop();
 });
 
 function bootTick(globals) {
@@ -452,17 +415,16 @@ check("without NSURLConnection a network channel reports FAIL, never ok", () => 
 });
 
 check("secrets never reach the log even when a channel fails", () => {
-    boot({ iaTelegramToken: "123456:ABCDEFghijklmnopqrstuvwxyz0123456789", iaTelegramChat: "42", iaTestOnApply: true });
+    boot({ iaDiscordUrl: "https://discord.com/api/webhooks/1/ABCDEFghijklmnopqrstuvwxyz", iaTestOnApply: true });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(!logs.includes("ABCDEFghijklmnopqrstuvwxyz"), logs);
 });
 
 check("settings injected as lexical globals (let/const) are still read", () => {
-    boot({ __lexical: true, iaHaptic: true, iaTorch: true, iaPollMs: 500 });
+    boot({ __lexical: true, iaHaptic: true, iaTorch: true });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("effects on: haptic, torch"), logs);
-    assert.ok(global.calls.some(c => c.timer && c.timer.ms === 500), logs);
-    assert.ok(/settings read 3\/37/.test(logs), logs);
+    assert.ok(/settings read 2\/19/.test(logs), logs);
 });
 
 check("log lists raw switch values without exposing text settings", () => {
@@ -489,7 +451,7 @@ check("effect failures are visible in the log", () => {
 check("settings list is grouped, ordered, and compact", () => {
     const params = SCRIPT.split("\n").filter(l => l.startsWith("// @param:")).map(l => l.split("|").map(x => x.trim()));
     const labels = params.map(p => p[2]);
-    const groups = ["🔧", "🚨", "📋", "🌐", "🧪"];
+    const groups = ["🔧", "🚨", "📋", "🌐"];
     let last = -1;
     for (const label of labels) {
         const g = groups.indexOf(label.split(" ")[0]);
@@ -498,7 +460,7 @@ check("settings list is grouped, ordered, and compact", () => {
         last = g;
     }
     assert.strictEqual(new Set(labels).size, labels.length, "duplicate labels");
-    assert.ok(params.length <= 40, "too many settings: " + params.length);
+    assert.ok(params.length <= 22, "too many settings: " + params.length);
     for (const p of params) assert.ok([...p[2]].length <= (p[0].endsWith("slider") ? 12 : 24), "label too long for the row: " + p[2]);
     for (const p of params) if (p[0].endsWith("slider")) assert.ok(/^\d+-\d+$/.test(p[4]), "slider without range: " + p[2]);
     assert.ok(!/@param: number/.test(SCRIPT), "number params render as a 0-1 slider on device");
