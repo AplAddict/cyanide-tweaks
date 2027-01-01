@@ -23,6 +23,17 @@ function boot(globals, deviceOpts) {
 const results = [];
 function check(name, fn) { try { fn(); results.push("ok  " + name); } catch (e) { results.push("FAIL " + name + " :: " + e.message); } }
 
+function discordLimits(card) {   // Discord webhook embed limits; a single breach makes Discord answer 400 for the whole call
+    const e = card.embeds[0], lone = (s) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
+    let total = e.title.length + e.description.length + e.footer.text.length;
+    assert.ok(card.username.length <= 80 && e.title.length <= 256 && e.description.length <= 4096 && e.footer.text.length <= 2048);
+    assert.ok(e.fields.length <= 25 && Number.isInteger(e.color) && e.color >= 0 && e.color <= 0xFFFFFF);
+    for (const f of e.fields) { assert.ok(f.name.length >= 1 && f.name.length <= 256 && f.value.length >= 1 && f.value.length <= 1024, "field " + f.name); total += f.name.length + f.value.length; }
+    assert.ok(total <= 6000, "embed total " + total);
+    assert.ok(e.timestamp === undefined || !isNaN(Date.parse(e.timestamp)));
+    for (const s of [card.username, e.title, e.description, e.footer.text, ...e.fields.flatMap(f => [f.name, f.value])]) assert.ok(!lone(s), "split surrogate pair");
+}
+
 check("arms with defaults: log channel only, no settings touched", () => {
     boot({});
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
@@ -393,6 +404,14 @@ check("http sends without blocks and appends wait=true for discord", () => {
     assert.ok(!r.detail.includes("secrettoken"));
 });
 
+check("discord thread webhooks (?thread_id=) still get wait=true so the reply can be checked", () => {
+    const ctx = boot({ __install: () => installHttp({ reply: '{"id":"123"}' }) });
+    const before = global.calls.length;
+    const r = ctx.IA.channels.get("discord").send({ trigger: "test", failedAttemptCount: 0 }, { url: DISCORD + "?thread_id=99" }, {});
+    assert.strictEqual(r.ok, true, r.detail);
+    assert.ok(global.calls.slice(before).some(k => k.sel === "URLWithString:" && /secrettoken\?thread_id=99&wait=true$/.test(k.args[0])));
+});
+
 check("discord success is recognised from the real reply shape (type first)", () => {
     const ctx = boot({ __install: () => installHttp({ reply: '{"type":0,"content":"ZiPhone: 0 wrong passcode attempt(s) at' }) });
     const r = sent(ctx);
@@ -436,6 +455,29 @@ check("discord card colors follow the event kind and add a map link when located
     assert.strictEqual(col("test"), 3447003);
     const c = ctx.IA.format.discordCard(Object.assign({ trigger: "failed-attempt", location: { lat: 1.5, lon: 2.5 } }, base), "t");
     assert.ok(c.embeds[0].fields.some(f => f.name === "Location" && f.value.includes("maps.google.com/?q=1.5,2.5")));
+});
+
+check("discord card is cut to Discord's embed limits (oversized input, no split emoji)", () => {
+    const ctx = boot({});
+    const huge = "a".repeat(4094) + "\uD83D\uDE00".repeat(50);
+    const ev = { version: "0.5.2", time: "2027-01-01T17:24:16.722Z", trigger: "failed-attempt", failedAttemptCount: 2, maxAttempts: 10, deviceName: "N".repeat(5000), os: "iOS", location: { lat: 1.5, lon: 2.5 } };
+    const card = ctx.IA.format.discordCard(ev, huge + "{deviceName}");
+    discordLimits(card);
+    assert.strictEqual(card.embeds[0].description.length, 4094 + 1);
+    assert.ok(card.embeds[0].description.endsWith("\u2026"));
+    assert.strictEqual(card.embeds[0].fields[0].value.length, 1024);
+    assert.ok(/^[\x20-\x7e]*$/.test(ctx.IA.format.asciiJSON(card)));
+});
+
+check("discord card keeps a normal message untouched and drops a bad timestamp", () => {
+    const ctx = boot({});
+    const ev = { version: "0.5.2", time: "not a time", trigger: "test", failedAttemptCount: 0, maxAttempts: 10, deviceName: "ZiPhone", os: "iOS 27.0.1" };
+    const e = ctx.IA.format.discordCard(ev, "{deviceName}: hi").embeds[0];
+    assert.strictEqual(e.description, "ZiPhone: hi");
+    assert.strictEqual(e.timestamp, undefined);
+    assert.strictEqual(ctx.IA.format.clamp("abc", 3), "abc");
+    assert.strictEqual(ctx.IA.format.clamp("abcd", 3), "ab\u2026");
+    assert.strictEqual(ctx.IA.format.clamp("abcd", 0), "");
 });
 
 check("http reports failure when the server sends nothing back", () => {
