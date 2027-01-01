@@ -1,0 +1,18 @@
+{
+  "repoName": "IZIP Cyanide Tweaks",
+  "author": "IZIP",
+  "tweaks": [
+    {
+      "id": "izip.source-ping",
+      "name": "Source Ping",
+      "description": "Log-only check that this source installed and Apply ran. It does not touch SpringBoard.",
+      "version": "1.0.0",
+      "author": "IZIP",
+      "symbol": "checkmark.circle",
+      "scriptURL": "https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/tweaks/source_ping.js",
+      "minIOS": "27.0",
+      "maxIOS": "27.2.1",
+      "compatibilityNote": "Cyanide Terminus on iOS 27.0–27.2.1. Log only."
+    }
+  ]
+}
