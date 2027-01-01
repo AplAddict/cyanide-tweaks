@@ -3,6 +3,16 @@
  "description": "Intruder Alert: reacts when someone enters a wrong passcode. Camera Pop (experimental): Camera Control opens your recent apps as a PullOver-style overlay.",
  "packages": [
   {
+   "id": "izip.camera-control-probe",
+   "name": "Camera Control Probe",
+   "version": "0.1.0",
+   "author": "IZIP",
+   "description": "Read-only probe: logs what SpringBoard does when you touch, press, or slide the Camera Control button (objects, recognizers, selectors, values, timing, frontmost app). Changes nothing.",
+   "section": "Diagnostics",
+   "file": "packages/izip.camera-control-probe-0.1.0.json",
+   "sha256": "3e5281c857ab0651885a1be9246c39165467b56214601a011181134c92723625"
+  },
+  {
    "id": "izip.camera-pop",
    "name": "Camera Pop",
    "version": "0.1.0",
