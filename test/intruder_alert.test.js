@@ -210,6 +210,13 @@ check("settings injected as lexical globals (let/const) are still read", () => {
     assert.ok(/settings read 3\/34/.test(logs), logs);
 });
 
+check("log lists raw switch values without exposing text settings", () => {
+    boot({ iaPopup: true, iaDiscordUrl: "https://discord.com/api/webhooks/1/SECRETTOKEN" });
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(/switches: .*Popup=true:boolean/.test(logs), logs);
+    assert.ok(!logs.includes("SECRETTOKEN"), logs);
+});
+
 check("armed log shows which effects were loaded from settings", () => {
     boot({ iaPopup: true, iaFlash: true, iaWiggle: true });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");

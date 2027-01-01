@@ -3,6 +3,15 @@
     IA.version = (typeof IA_VERSION === "string") ? IA_VERSION : IA.version;
     var cfg = IA.config.load();
     IA.util.say("v" + IA.version + " starting");
+    // Raw on/off values as Cyanide delivered them (switches only, never text fields, so no secrets).
+    var sw = [];
+    for (var s = 0; s < IA.paramMap.length; s++) {
+        var pm = IA.paramMap[s];
+        if (pm.kind !== "switch") continue;
+        var rv; try { rv = pm.get ? pm.get() : undefined; } catch (_) { rv = undefined; }
+        sw.push(pm.v.replace(/^ia/, "") + "=" + (rv === undefined ? "unset" : String(rv) + ":" + typeof rv));
+    }
+    IA.util.say("switches: " + sw.join(" "));
     if (!cfg.masterEnabled) { IA.util.say("disabled in settings; nothing armed."); return; }
 
     var problems = IA.config.validate(cfg);
