@@ -1,4 +1,4 @@
-# Camera Pop (jinsb tweak `izip.camera-pop` 0.6.0)
+# Camera Pop (jinsb tweak `izip.camera-pop` 0.6.1)
 
 Control a PullOver-style second app with **Camera Control**. Nothing is on screen until you call it.
 
@@ -13,11 +13,11 @@ Control a PullOver-style second app with **Camera Control**. Nothing is on scree
 
 ### Edge hold (off by default)
 
-Setting "Hold at the screen edge, then pull inward": `Right`, `Left` or `Both`. Hold one finger still on the edge of the screen (0.35 s by default; setting: edge hold time), then pull inward about 36 pt. The same menu comes out on that side, at the height of your finger. Let go and tap an icon. Holding without pulling does nothing, and the menu closes like any other (tap outside it, 20 s without a tap, Home, lock). The edge is the outer 48 pt of the screen, from 5 % to 95 % of its height.
+Setting "Hold at the screen edge, then pull inward": `Right`, `Left` or `Both`. Hold one finger still on the edge of the screen (0.35 s by default; setting: edge hold time), then pull inward about 36 pt. The same menu comes out on that side, at the height of your finger. Keep the finger down and slide it over the icons: the one under it grows, its name follows and you feel a tick (the same highlight the Camera Control clicks move). Let go and tap an icon; letting go over one opens nothing. Holding without pulling does nothing, and the menu closes like any other (tap outside it, 20 s without a tap, Home, lock). The edge is the outer 48 pt of the screen, from 5 % to 95 % of its height.
 
 - **In an app:** the hold is watched by a recognizer of iOS's system gesture layer (`_UISystemGestureManager`), which sees touches in every app and takes none from them: it never cancels or delays a touch. It acts only on a hold that has hardly moved and started at a chosen edge.
 - **On the Home Screen:** a thin invisible strip of our own watches the edge, because that worked first there. It takes the touches that land on it (a tap or swipe starting exactly there does not reach the page). It is removed in apps, when locked, sideways, in a call, and while the menu is open.
-- **Not confirmed on a phone:** the hold in apps (0.5.1's strip did not work there; 0.6.0 replaces it with the system layer). The log has one line per hold that starts at an edge, and at most three lines for holds elsewhere with their position, to show where the edge really is.
+- **Not confirmed on a phone:** the hold in apps (0.5.1's strip did not work there; 0.6.1 replaces it with the system layer). The log has one line per hold that starts at an edge, and at most three lines for holds elsewhere with their position, to show where the edge really is.
 
 Settings: apps shown (recent or favorites, how many, favorites by name), double click time to open, double click time to close, hold time, what a double click does with the menu open (`Close the menu` or `Open the highlighted app`), what a single click does (`Open Camera` or `Nothing`), tap-to-open, edge hold and its time, haptic tick when the highlight moves, close when going Home.
 
@@ -33,7 +33,7 @@ Needs an iPhone with Camera Control and a jinsb that supports your iOS (develope
 
 Confirmed on the phone (0.2.0): the popup appears, an app opens as the overlay, and a double click is seen as two presses.
 
-Not yet confirmed: the click-driven menu of 0.3.0 and 0.6.0, and the haptic tick.
+Not yet confirmed: the click-driven menu of 0.3.0 and 0.6.1, and the haptic tick.
 
 **Slide and light press are not available.** A phone log (Camera Control Probe 0.3.0) showed SpringBoard's Camera Control recognizer (`SBCaptureHardwareButtonFullPressRecognizer`) reports full clicks only; light presses and slides reach the Camera app and not SpringBoard. The position read during a held click (`_position` y) did not give a usable slide on the phone. An attempt to watch the events from inside Camera failed too: jinsb refuses apps that come with iOS ("Apps that come with iOS are not supported"). That is why the menu runs on clicks.
 

@@ -142,7 +142,7 @@ const holdOpen = (w, n) => { w.press(1, K(n)); w.advance(0.9); w.press(3, K(n));
 
 // ---- package ----
 check("package has the requested id, version and credits", () => {
-  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.6.0");
+  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.6.1");
   for (const w of ["PullOver Pro", "Jond_ie", "c1d3r", "GPL-3.0"]) assert.ok(PKG.description.includes(w) || PKG.author.includes(w), w);
   assert.ok(fs.existsSync(path.join(DIR, "LICENSE")) && /GNU GENERAL PUBLIC LICENSE/.test(fs.readFileSync(path.join(DIR, "LICENSE"), "utf8")));
   assert.ok(/GPL-3\.0/.test(SRC.slice(0, 1200)) && /c1d3r/.test(SRC.slice(0, 1200)) && /Jond_ie/.test(SRC.slice(0, 1200)));
@@ -158,7 +158,7 @@ check("no slide, diagnostics or self-test code or settings are left", () => {
 check("starts with nothing on screen, hooks the Camera Control action and logs one line", () => {
   const w = makeWorld({});
   assert.ok(w.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"] && w.hooks["SpringBoard frontDisplayDidChange:"]);
-  assert.deepStrictEqual(w.logs, ["[CameraPop] ready 0.6.0"]);
+  assert.deepStrictEqual(w.logs, ["[CameraPop] ready 0.6.1"]);
   assert.ok(!w.windowHidden.includes(false), "window was shown at start");
   assert.deepStrictEqual(w.recognizers.map(r => r.name), ["camerapop-edge:L", "camerapop-edge:R", "camerapop-backdrop", "camerapop-edge:S"], "the backdrop, the two (hidden) edge strips and the system hold");
 });
@@ -170,7 +170,7 @@ check("a missing class or a failing hook is logged, not thrown", () => {
 });
 check("a normal session logs nothing beyond the start line", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1); tap(w, 10, 1); holdOpen(w, 50); w.advance(2);
-  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready 0.6.0"], w.logs.join(" || "));   // (the fake has no keyboard focus method)
+  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready 0.6.1"], w.logs.join(" || "));   // (the fake has no keyboard focus method)
 });
 
 // ---- pass-through ----
@@ -405,6 +405,27 @@ check("no system gesture manager: one log line, the Home Screen strip still work
   const w = makeWorld({ noSystem: true, front: null, prefs: { edge: "Right" } });
   assert.ok(w.hasLog("no system gesture manager")); assert.ok(w.visible());
   w.touch("camerapop-edge:R", 1, 430, 400); w.touch("camerapop-edge:R", 2, 380, 400); assert.strictEqual(popupAt(w).length, 1);
+});
+
+check("sliding the finger over the icons after the pull: the icon under it grows and its name follows; away from the menu nothing changes", () => {
+  const w = makeWorld({ front: "com.apple.mobilesms", prefs: { edge: "Right" } });
+  const label = () => { const c = w.calls.filter(x => x.sel === "setText:"); return c.length ? c[c.length - 1].args[0] : null; };
+  const grown = () => w.calls.filter(x => x.sel === "setTransform:" && x.args[0] && x.args[0][0] === 1.3).length;
+  w.touch("camerapop-edge:S", 1, 430, 500); w.touch("camerapop-edge:S", 2, 380, 500);
+  const top = popupY(w)[0]; assert.strictEqual(label(), "Safari"); const g0 = grown();
+  w.touch("camerapop-edge:S", 2, 400, top + 58 * 3 + 20); assert.strictEqual(label(), "Music"); assert.strictEqual(grown(), g0 + 1, "one icon grows");
+  w.touch("camerapop-edge:S", 2, 400, top + 58 * 3 + 40); assert.strictEqual(grown(), g0 + 1, "same icon: nothing more");
+  w.touch("camerapop-edge:S", 2, 150, top + 58 * 1 + 20); assert.strictEqual(label(), "Music", "finger away from the menu");
+  w.touch("camerapop-edge:S", 2, 400, top + 58 * 1 + 20); assert.strictEqual(label(), "Maps");
+  w.touch("camerapop-edge:S", 2, 400, top - 30); w.touch("camerapop-edge:S", 2, 400, top + 58 * 5 + 5); assert.strictEqual(label(), "Maps", "above and below the list");
+  w.touch("camerapop-edge:S", 3, 400, top + 58 * 1 + 20); w.advance(1); assert.strictEqual(w.presenters.length, 0, "letting go opens nothing"); assert.ok(w.visible());
+  w.touch("camerapop-icon:1", 3); w.advance(1); assert.strictEqual(w.presenters.length, 1);
+});
+check("the strip on the Home Screen slides over the icons the same way", () => {
+  const w = makeWorld({ front: null, prefs: { edge: "Left" } });
+  const label = () => { const c = w.calls.filter(x => x.sel === "setText:"); return c.length ? c[c.length - 1].args[0] : null; };
+  w.touch("camerapop-edge:L", 1, 6, 500); w.touch("camerapop-edge:L", 2, 60, 500); const top = popupY(w)[0];
+  w.touch("camerapop-edge:L", 2, 40, top + 58 * 2 + 10); assert.strictEqual(label(), "Maps");
 });
 
 console.log(process.exitCode ? "FAILED" : "camerapop: " + passed + " checks passed");

@@ -1,4 +1,4 @@
-// Camera Pop 0.6.0 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
+// Camera Pop 0.6.1 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
 //
 // Camera Control replaces PullOver's always-visible handle. Default ("Clicks"): double click it and your recent apps (or
 // favorites) pop out at the right edge; each single click moves the highlight on; hold a click to open the highlighted app
@@ -14,7 +14,7 @@
 // What is known and what is not: docs/camera-pop.md. The tweak logs one line at start and errors only; every line starts
 // with "[CameraPop]".
 
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
@@ -225,7 +225,7 @@ function edgeSides() { const v = pref("edge"); return v === "Right" ? ["R"] : v 
 // The strips at the edges take touches, so they are there only when the setting asks for them and nothing makes us step aside.
 function syncEdge() {
   if (!ui || !ui.edges) return 0;
-  const sides = pop || open || closing || blocked() ? [] : edgeSides();
+  const allowed = blocked() ? [] : edgeSides(), sides = pop || open || closing ? [] : allowed;
   const hold = clamp(num("edgeHold", 0.35), 0.2, 1.5), inApp = !!frontApp;
   // In an app the hold is watched by a recognizer of the system gesture layer, which takes no touches from the app. On the
   // Home Screen it is a strip of our own: that is where the system layer was not needed.
@@ -238,7 +238,7 @@ function syncEdge() {
     if (ui.sys.on !== wanted) { ui.sys.on = wanted; ui.sys.g.setEnabled_(wanted); }
     if (ui.sys.hold !== hold) { ui.sys.hold = hold; ui.sys.g.setMinimumPressDuration_(hold); }
   }
-  if (!sides.length) edge = null;
+  if (!allowed.length) edge = null;                           // (not while the menu is out: the finger may still be sliding over it)
   return inApp ? 0 : sides.length;
 }
 function syncWindow() {
@@ -515,10 +515,21 @@ function holdBegan(side, x, y, where) {
 function holdMoved(side, state, x, y) {
   if (!edge || edge.side !== side) return;
   if (state >= 3) { edge = null; return; }
-  if (state !== 2 || edge.done) return;
+  if (state !== 2) return;
+  if (edge.done) return slideOver(x, y);
   if ((side === "R" ? edge.x0 - x : x - edge.x0) < PULL) return;
   edge.done = true;
   if (showPopup(side === "R" ? 1 : -1, y)) armMenuTimer();
+}
+// The finger is still down after the menu came out: the icon under it grows and its name follows (letting go opens nothing; tap).
+function slideOver(x, y) {
+  const p = pop;
+  if (!p) return;
+  const near = p.side > 0 ? x >= W - POP_W - 30 : x <= POP_W + 30;
+  const i = Math.floor((y - p.y) / ROW);
+  if (!near || i < 0 || i >= p.apps.length || i === p.index) return;
+  highlight(i);
+  armMenuTimer();
 }
 function heldEdge(side, r) {                                 // the strip of our own, on the Home Screen
   const state = r.state();
@@ -547,7 +558,7 @@ function heldInApp(r) {                                      // a still hold any
   }
   if (!edge) return;
   if (state >= 3) { edge = null; return; }
-  if (state !== 2 || edge.done) return;
+  if (state !== 2) return;
   const at = r.call("locationInView:", r.view());
   holdMoved(edge.side, state, Number(at[0]), Number(at[1]));
 }
