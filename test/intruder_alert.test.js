@@ -73,7 +73,7 @@ check("discord channel accepts a real webhook URL and warns about HTTP", () => {
     boot({ iaDiscordUrl: "https://discord.com/api/webhooks/1/abc" });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("detector ready"), logs);
-    assert.ok(logs.includes("cannot run network completion handlers"), logs);
+    assert.ok(logs.includes("sendSynchronousRequest is missing"), logs);
 });
 
 check("ntfy topic is validated and its server defaults to ntfy.sh", () => {
@@ -346,6 +346,58 @@ check("thresholds outside 1-10 refuse to arm", () => {
     boot({ iaAlarmAfter: 0 });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("alarm threshold must be 1-10"), logs);
+});
+
+
+function installHttp(opts) {
+    opts = opts || {};
+    const put = global.__heap.put;
+    const reply = opts.reply;
+    const bodyStr = put({ str: reply || "", ...global.__heap.nsStringBehaviour(reply || "") });
+    const data = put({ kind: "Data" });
+    const strAlloc = put({ kind: "StrRaw", responds: ["initWithData:encoding:"], handlers: { "initWithData:encoding:": () => bodyStr } });
+    global.__classes.NSString = { __ptr: put({ cls: "NSString", responds: ["alloc"], handlers: { "alloc": () => strAlloc } }) };
+    global.__classes.NSURL = { __ptr: put({ cls: "NSURL", responds: ["URLWithString:"], handlers: { "URLWithString:": () => put({ kind: "URL" }) } }) };
+    const req = put({ kind: "Req", responds: ["initWithURL:"], handlers: { "initWithURL:": () => req2 } });
+    const req2 = put({ kind: "Req2", responds: ["setHTTPMethod:", "setValue:forHTTPHeaderField:", "setHTTPBody:"], handlers: {} });
+    global.__classes.NSMutableURLRequest = { __ptr: put({ cls: "NSMutableURLRequest", responds: ["alloc"], handlers: { "alloc": () => req } }) };
+    global.__classes.NSURLConnection = { __ptr: put({ cls: "NSURLConnection", responds: ["sendSynchronousRequest:returningResponse:error:"],
+        handlers: { "sendSynchronousRequest:returningResponse:error:": () => opts.noReply ? 0 : data } }) };
+}
+const DISCORD = "https://discord.com/api/webhooks/1/secrettoken";
+const sent = (ctx) => ctx.IA.channels.get("discord").send({ trigger: "test", failedAttemptCount: 0 }, { url: DISCORD }, {});
+
+check("http sends without blocks and appends wait=true for discord", () => {
+    const ctx = boot({ __install: () => installHttp({ reply: '{"id":"123"}' }) });
+    const before = global.calls.length;
+    const r = sent(ctx);
+    assert.strictEqual(r.ok, true, r.detail);
+    const c = global.calls.slice(before);
+    assert.ok(c.some(k => k.sel === "sendSynchronousRequest:returningResponse:error:"));
+    assert.ok(c.some(k => k.sel === "setHTTPBody:"));
+    assert.ok(c.some(k => k.sel === "URLWithString:" && /webhooks\/1\/secrettoken\?wait=true$/.test(k.args[0])), JSON.stringify(c.filter(k => k.sel === "URLWithString:")));
+    assert.ok(!r.detail.includes("secrettoken"));
+});
+
+check("http reports failure when the server sends nothing back", () => {
+    const ctx = boot({ __install: () => installHttp({ noReply: true }) });
+    const r = sent(ctx);
+    assert.strictEqual(r.ok, false);
+    assert.ok(/no response/.test(r.detail), r.detail);
+});
+
+check("http does not call an error reply a success", () => {
+    const ctx = boot({ __install: () => installHttp({ reply: '{"message": "Unknown Webhook", "code": 10015}' }) });
+    const r = sent(ctx);
+    assert.strictEqual(r.ok, false);
+    assert.ok(/Unknown Webhook/.test(r.detail), r.detail);
+});
+
+check("without NSURLConnection a network channel reports FAIL, never ok", () => {
+    const ctx = boot({});
+    const r = sent(ctx);
+    assert.strictEqual(r.ok, false);
+    assert.ok(/missing/.test(r.detail), r.detail);
 });
 
 check("secrets never reach the log even when a channel fails", () => {

@@ -29,7 +29,7 @@
     {
       "id": "izip.intruder-alert",
       "name": "Intruder Alert",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "author": "IZIP",
       "symbol": "bell.badge.fill",
       "description": "Watches the failed-passcode counter and alerts you. Fill in a channel's URL or token to turn it on: Discord, ntfy, Pushover, Telegram, Slack, Gotify, email relay, webhook. Optional loud alarm, haptic buzz (flashlight disabled pending cleanup verification), each with its own wrong-attempt threshold, plus Universal Clipboard. Network delivery needs a Cyanide build that can run completion handlers; this build logs instead.",

@@ -16,7 +16,7 @@ global.__heap = { put, get, defineClass, classes };
 
 global.r_class = (n) => classes[n] ? classes[n].__ptr : 0;
 global.r_sel = (s) => s;
-global.r_nsstr = (s) => put({ str: String(s) });
+global.r_nsstr = (s) => put({ str: String(s), responds: ["dataUsingEncoding:"], handlers: { "dataUsingEncoding:": () => put({ kind: "Data" }) } });
 global.r_responds = (o, s) => { const h = get(o); return !!(h && h.responds && h.responds.indexOf(s) !== -1); };
 function dispatch(o, s, args) {
     const h = get(o);

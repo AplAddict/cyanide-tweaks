@@ -26,7 +26,7 @@
         if (hc.group === "http" && hcc && hcc.enabled) httpOn = true;
     }
     if (httpOn && !IA.http.available()) {
-        IA.util.say("WARNING: a network channel is filled in but this Cyanide build cannot run network completion handlers. It will log a failure instead of sending. Local channels and reactions still work.");
+        IA.util.say("WARNING: a network channel is filled in but NSURLConnection.sendSynchronousRequest is missing, so network channels cannot send and will report failure. Local channels and reactions still work.");
     }
     var ok = IA.detector.init({ stateSel: cfg.detectorStateSel, countSel: cfg.detectorCountSel });
     if (!ok) { IA.util.say("not armed: detector could not read the failed-attempt counter on this device."); return; }

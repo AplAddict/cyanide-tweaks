@@ -95,3 +95,17 @@ label is in the wrong group, or if a slider has no range.
 2. Turn the test switch off, Apply again, lock the phone and enter one wrong
    passcode. Expect `event #1 (failed-attempt, count 1)`.
 3. Enable one reaction, Apply, and test again before enabling another.
+
+
+## Network channels (0.4.2)
+
+Cyanide 2.0.12 cannot pass blocks, so NSURLSession handlers are out. Network
+channels now use `NSURLConnection sendSynchronousRequest:returningResponse:error:`,
+which needs no block. Until 0.4.1 every network channel logged `ok` while sending
+nothing; a channel now reports `ok` only when the server sent a body back, and
+Discord additionally must answer with a message object (`?wait=true`).
+
+Limits: the API is deprecated (the log says so if it is missing), the HTTP status
+code is not readable, and the request timeout cannot be set, so an unreachable
+host can stall the alert for up to the system default of 60 s. It has not been
+run on a phone yet.

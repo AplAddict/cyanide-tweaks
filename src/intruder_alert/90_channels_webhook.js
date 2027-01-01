@@ -38,7 +38,7 @@ IA.channels.register({
     send: function (ev, cfg) {
         var content = IA.format.render(cfg.template || IA.config.current.messageTemplate, ev);
         var body = IA.format.toJSON({ content: content, username: "Intruder Alert" });
-        return IA.http.send({ method: "POST", url: cfg.url, headers: { "Content-Type": "application/json" }, body: body, timeoutSeconds: 15 }, "discord");
+        return IA.http.send({ method: "POST", url: cfg.url + (cfg.url.indexOf("?") === -1 ? "?wait=true" : ""), headers: { "Content-Type": "application/json" }, body: body, expect: /^\{"id"/ }, "discord");
     }
 });
 
