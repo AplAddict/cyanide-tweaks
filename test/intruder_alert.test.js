@@ -406,6 +406,38 @@ check("override silent names the missing piece when the session is unavailable",
     assert.ok(/AVAudioSession class missing/.test(r.detail), r.detail);
 });
 
+check("discord sends a colored embed card, pure ASCII on the wire", () => {
+    const ctx = boot({ __install: () => installHttp({ reply: '{"type":0,"content":""}' }) });
+    const before = global.calls.length;
+    const ev = { app: "x", version: "0.5.2", time: "2027-01-01T17:24:16.722Z", trigger: "failed-attempt", failedAttemptCount: 2, maxAttempts: 10, deviceName: "ZiPhone", device: "iPhone", os: "iOS 27.0.1", location: null };
+    const r = ctx.IA.channels.get("discord").send(ev, { url: DISCORD }, {});
+    assert.strictEqual(r.ok, true, r.detail);
+    const card = ctx.IA.format.discordCard(ev, "{deviceName}: {failedAttemptCount} wrong");
+    const wire = ctx.IA.format.asciiJSON(card);
+    assert.ok(/^[\x20-\x7e]*$/.test(wire), "non-ASCII on the wire: " + wire);
+    const parsed = JSON.parse(wire);
+    const e = parsed.embeds[0];
+    assert.strictEqual(e.title, "\uD83D\uDEA8 Wrong passcode attempt");
+    assert.strictEqual(e.color, 15021915);
+    assert.strictEqual(e.description, "ZiPhone: 2 wrong");
+    assert.strictEqual(e.fields.find(f => f.name === "Wrong attempts").value, "2 of 10");
+    assert.ok(/^<t:\d+:T>/.test(e.fields.find(f => f.name === "When").value));
+    assert.ok(e.footer.text.includes("failed-attempt"));
+    assert.ok(e.fields.length <= 25 && e.title.length <= 256);
+});
+
+check("discord card colors follow the event kind and add a map link when located", () => {
+    const ctx = boot({});
+    const base = { version: "0.5.2", time: "2027-01-01T17:24:16.722Z", failedAttemptCount: 0, maxAttempts: 10, deviceName: "P", os: "iOS" };
+    const col = (k) => ctx.IA.format.discordCard(Object.assign({ trigger: k }, base), "t").embeds[0].color;
+    assert.strictEqual(col("failed-attempt"), 15021915);
+    assert.strictEqual(col("device-blocked"), 16098851);
+    assert.strictEqual(col("counter-reset"), 3066993);
+    assert.strictEqual(col("test"), 3447003);
+    const c = ctx.IA.format.discordCard(Object.assign({ trigger: "failed-attempt", location: { lat: 1.5, lon: 2.5 } }, base), "t");
+    assert.ok(c.embeds[0].fields.some(f => f.name === "Location" && f.value.includes("maps.google.com/?q=1.5,2.5")));
+});
+
 check("http reports failure when the server sends nothing back", () => {
     const ctx = boot({ __install: () => installHttp({ noReply: true }) });
     const r = sent(ctx);

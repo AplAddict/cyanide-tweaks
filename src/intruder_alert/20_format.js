@@ -74,3 +74,47 @@ IA.format.render = function (tpl, ctx) {
         return (v === null || v === undefined) ? "" : String(v);
     });
 };
+
+// JSON with every non-ASCII character written as \uXXXX (UTF-16 units), so emoji survive
+// the trip through r_nsstr and dataUsingEncoding: whatever the runtime does to wide text.
+IA.format.asciiJSON = function (v) {
+    var s = IA.format.toJSON(v), out = "";
+    for (var i = 0; i < s.length; i++) {
+        var c = s.charCodeAt(i);
+        out += c > 126 ? "\\u" + ("0000" + c.toString(16)).slice(-4) : s.charAt(i);
+    }
+    return out;
+};
+
+// Discord embed card for one event. Colors: red wrong attempt, amber lockout, green unlock, blue test.
+IA.format.discordCard = function (ev, template) {
+    var kinds = {
+        "failed-attempt": { title: "\uD83D\uDEA8 Wrong passcode attempt", color: 15021915 },
+        "device-blocked": { title: "\u26D4 Device locked out", color: 16098851 },
+        "counter-reset": { title: "\u2705 Phone unlocked, counter reset", color: 3066993 },
+        "test": { title: "\uD83E\uDDEA Test alert", color: 3447003 }
+    };
+    var k = kinds[ev.trigger] || { title: "Intruder Alert", color: 9807270 };
+    var n = ev.failedAttemptCount, max = ev.maxAttempts;
+    var when = Math.floor((Date.parse(ev.time) || Date.now()) / 1000);
+    var fields = [
+        { name: "Device", value: (ev.deviceName || ev.device || "iPhone") + "\n" + (ev.os || ""), inline: true },
+        { name: "Wrong attempts", value: String(n) + (max ? " of " + max : ""), inline: true },
+        { name: "When", value: "<t:" + when + ":T>\n<t:" + when + ":R>", inline: true }
+    ];
+    if (ev.location && ev.location.lat !== undefined && ev.location.lat !== null) {
+        var ll = ev.location.lat + "," + ev.location.lon;
+        fields.push({ name: "Location", value: "[" + ll + "](https://maps.google.com/?q=" + ll + ")", inline: false });
+    }
+    return {
+        username: "Intruder Alert",
+        embeds: [{
+            title: k.title,
+            description: IA.format.render(template, ev),
+            color: k.color,
+            fields: fields,
+            timestamp: ev.time,
+            footer: { text: "IZIP Intruder Alert v" + ev.version + " \u00B7 " + ev.trigger }
+        }]
+    };
+};

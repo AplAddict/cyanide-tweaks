@@ -29,7 +29,7 @@
     {
       "id": "izip.intruder-alert",
       "name": "Intruder Alert",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "author": "IZIP",
       "symbol": "bell.badge.fill",
       "description": "Watches the failed-passcode counter and alerts you. Fill in a Discord, ntfy or webhook URL to turn that channel on. Optional loud alarm (can override the silent switch), haptic buzz and flashlight blink, each with its own wrong-attempt threshold, plus Universal Clipboard.",

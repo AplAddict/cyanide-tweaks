@@ -120,3 +120,12 @@ says so if the light cannot be confirmed off.
 - Flashlight: `torchMode` read back as on. Haptic and alarm returned ok.
 - Override silent: the log said `no AVAudioSession`; 0.5.1 reads the session on the
   main thread and names exactly which step is missing.
+
+## Discord card (0.5.2)
+
+The Discord channel posts an embed instead of plain text: a colored card (red wrong
+attempt, amber lockout, green unlock, blue test) with the message as its description,
+fields for device, wrong attempts ("2 of 10") and a Discord-rendered time plus relative
+time, a map link when a location exists, and a footer with version and trigger. The
+payload is written as pure ASCII (`\uXXXX` escapes) so emoji survive the runtime's text
+handling. The exact payload was also posted to a real webhook and Discord accepted it.
