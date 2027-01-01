@@ -17,14 +17,14 @@
     {
       "id": "izip.passcode-probe",
       "name": "Passcode Probe",
-      "description": "Read-only. Lists SpringBoard methods and ivars that mention failed attempts, lockout or passcode, so the intruder alert can use a selector that exists on iOS 27. No photos, no changes.",
-      "version": "0.2.0",
+      "description": "Read-only. Looks for SpringBoard's failed-passcode count (SBFMobileKeyBagState.failedAttemptCount), lists the method names around it, and watches it. Enter a wrong passcode to test. No photos, no changes.",
+      "version": "0.3.0",
       "author": "IZIP",
       "symbol": "lock.trianglebadge.exclamationmark",
       "scriptURL": "https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/tweaks/passcode_probe.js",
       "minIOS": "27.0",
       "maxIOS": "27.2.1",
-      "compatibilityNote": "Untested on device. Read-only. v0.1 found no counter getter on iPhone18,2 / 27.0.1."
+      "compatibilityNote": "iPhone18,2 / 27.0.1: class exists; the getter that returns it is being located. Read-only."
     }
   ]
 }
