@@ -1,7 +1,7 @@
 // Intruder Alert for jinsb. Reads SBFMobileKeyBag.state.failedAttemptCount once a second.
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 let on = true, last = -1, lastFire = 0, stopPoll = null, booted = false;
-const fx = { gen: 0, torch: null, player: null, session: null, prevCat: null, haptic: null };
+const fx = { gen: 0, torch: null, player: null, session: null, prevCat: null, haptic: null, loc: null };
 
 const bool = k => { const v = pref(k); return v === true || v === 1 || v === "true" || v === "1"; };
 const num = (k, d) => { const v = Number(pref(k)); return isFinite(v) && pref(k) !== "" && pref(k) != null ? v : d; };
@@ -34,7 +34,8 @@ const KINDS = {
   "failed-attempt": { title: "\uD83D\uDEA8 Wrong passcode attempt", color: 15021915 },
   "device-blocked": { title: "\u26D4 Device locked out", color: 16098851 },
   "counter-reset": { title: "\u2705 Phone unlocked, counter reset", color: 3066993 },
-  "test": { title: "\uD83E\uDDEA Test alert", color: 3447003 }
+  "test": { title: "\uD83E\uDDEA Test alert", color: 3447003 },
+  "location": { title: "\uD83D\uDCCD Phone location", color: 10181046 }
 };
 function discordCard(ev, text) {
   const k = KINDS[ev.trigger] || { title: "Intruder Alert", color: 9807270 };
@@ -129,6 +130,61 @@ function alarm(secs, override, file) {
   after(secs, () => { if (fx.player === p) alarmStop(); });
   return "playing " + path + " for " + secs + "s; " + note + " (media volume still applies)";
 }
+
+// The keypad digits jump around: a Core Animation shake on each digit button (presentation only, it removes itself).
+function dance(secs) {
+  const name = v => String(v.class());
+  let list = views("UIControl").filter(v => /NumberPad.*Button/i.test(name(v)));
+  let what = "digit buttons";
+  if (!list.length) { list = views("UIControl").filter(v => /NumberPad|Passcode.*Button/i.test(name(v))); what = "keypad controls"; }
+  if (!list.length) {
+    const seen = {};
+    for (const v of views("UIView")) { const n = name(v); if (/Passcode|NumberPad|Keypad/i.test(n)) seen[n] = (seen[n] || 0) + 1; }
+    return "no keypad buttons on screen (the keypad must be showing). Passcode-related views: " + (JSON.stringify(seen) || "{}");
+  }
+  const wave = (amp, n) => { const a = []; for (let i = 0; i < n; i++) a.push(Math.round((Math.random() * 2 - 1) * amp * 10) / 10); a.push(0); return a; };
+  const add = (layer, path, values, dur, rep, key) => {
+    const a = cls("CAKeyframeAnimation").animationWithKeyPath_(path);
+    a.setValues_(values); a.setDuration_(dur); a.setRepeatCount_(rep); a.setAdditive_(1);
+    layer.addAnimation_forKey_(a, key);
+  };
+  for (const v of list) {
+    const dur = 0.5 + Math.random() * 0.4, rep = Math.max(1, Math.round(secs / dur)), layer = v.layer();
+    add(layer, "transform.translation.x", wave(26, 8), dur, rep, "ia.x");
+    add(layer, "transform.translation.y", wave(26, 8), dur * 1.15, rep, "ia.y");
+    add(layer, "transform.rotation.z", wave(0.6, 6), dur * 0.9, rep, "ia.r");
+  }
+  return "animated " + list.length + " " + what + " for " + secs + "s (" + name(list[0]) + ")";
+}
+
+// Location: CLLocationManager in SpringBoard. The read has no delegate, so it asks for updates and reads .location.
+function locRead() {
+  const mgr = fx.loc, l = mgr && mgr.location();
+  if (!l) return null;
+  const c = l.coordinate(), acc = Number(l.horizontalAccuracy());
+  if (!c || !isFinite(c[0]) || !isFinite(c[1]) || (c[0] === 0 && c[1] === 0)) return null;
+  return { lat: c[0], lon: c[1], accuracy: acc };
+}
+function locStart() {
+  const L = cls("CLLocationManager");
+  if (!L) return "CLLocationManager missing";
+  if (!fx.loc) fx.loc = L.new();
+  let auth = "?"; try { auth = String(fx.loc.authorizationStatus()); } catch (e) {}
+  fx.loc.startUpdatingLocation();
+  return "updating (authorization " + auth + ")";
+}
+function locStop() { try { if (fx.loc) fx.loc.stopUpdatingLocation(); } catch (e) {} }
+function locFollowUp(ev, tries) {
+  const r = locRead();
+  if (r) {
+    locStop();
+    const ll = r.lat + "," + r.lon;
+    const text = "Location: https://maps.google.com/?q=" + ll + " (accuracy " + Math.round(r.accuracy) + " m)";
+    say("location fix " + ll + " +-" + Math.round(r.accuracy) + "m");
+    say("location channels: " + (sendChannels(Object.assign({}, ev, { trigger: "location" }), text).join(", ") || "none configured"));
+  } else if (tries > 0) after(4, () => locFollowUp(ev, tries - 1));
+  else { locStop(); say("location: no fix after 12s (no authorization, or no signal)"); }
+}
 function tryFx(name, f) { try { say("effect " + name + ": " + f()); } catch (e) { say("effect " + name + " FAILED: " + e); } }
 
 // ---------- engine ----------
@@ -144,9 +200,11 @@ function fire(trigger, count, max, blocked) {
   const text = render(str("template") || "{deviceName}: {failedAttemptCount} wrong passcode attempt(s) at {time}", ev);
   say("EVENT " + ev.trigger + " count " + count + ": " + text);
   if (alert) say("channels: " + (sendChannels(ev, text).join(", ") || "none configured"));
+  if (!reset && bool("location")) tryFx("location", () => { const s = locStart(); after(4, () => locFollowUp(ev, 2)); return s; });
   if (!reset) {
     if (react && bool("haptic")) tryFx("haptic", haptic);
     if (react && bool("torch")) tryFx("torch", () => torch(num("torchSeconds", 3)));
+    if (react && bool("dance")) tryFx("dance", () => dance(num("danceSeconds", 2)));
     if (sound && bool("alarm")) tryFx("alarm", () => alarm(num("alarmSeconds", 10), bool("override"), str("alarmFile")));
   }
 }
@@ -166,12 +224,12 @@ function start() {
   if (stopPoll) stopPoll();
   on = true;
   try { const r = read(); last = r.count; say("v" + VERSION + " armed; count " + r.count + " of " + r.max); } catch (e) { say("detector unavailable: " + e); return; }
-  stopPoll = every(1, poll);
+  stopPoll = every(bool("dance") ? 0.4 : 1, poll);
 }
-function halt() { on = false; if (stopPoll) { stopPoll(); stopPoll = null; } torchOff(); alarmStop(); }
+function halt() { on = false; if (stopPoll) { stopPoll(); stopPoll = null; } torchOff(); alarmStop(); locStop(); }
 
 onSwitch(s => { s ? (bool("enabled") && start()) : halt(); });
-onPrefs(() => { if (!bool("enabled")) halt(); else if (!stopPoll) start(); });
+onPrefs(() => { if (!bool("enabled")) halt(); else start(); });
 if (bool("enabled")) {
   start();
   if (bool("test")) { let r = { count: 0, max: 0, blocked: false }; try { r = read(); } catch (e) {} fire("test", r.count, r.max, false); }
