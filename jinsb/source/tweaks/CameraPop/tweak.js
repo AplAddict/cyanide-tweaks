@@ -1,4 +1,4 @@
-// Camera Pop 0.4.1 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
+// Camera Pop 0.5.0 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
 //
 // Camera Control replaces PullOver's always-visible handle. Default ("Clicks"): double click it and your recent apps (or
 // favorites) pop out at the right edge; each single click moves the highlight on; hold a click to open the highlighted app
@@ -8,19 +8,21 @@
 // Smillie). Both are GPL-3.0, and so is this file (see LICENSE next to it). Taken from PullOver Pro, with changes: the app
 // hosting (scene, presenter, keyboard), the window and slide-in panel, the recent/favorite app lookup, the close rules and
 // the SBCaptureHardwareButton recognizer-target trick. The way a press is decided at its start and followed to its end, and
-// left alone during a call or in Camera, follows Triggr Lite 1.0.6 by Jond_ie. Runs on jinsb by 34306 (github.com/34306/jinsb).
+// left alone during a call or in Camera, follows Triggr Lite 1.0.6 by Jond_ie. The edge hold and pull follows Edge Launcher 1.1.1 by Jond_ie (hold, then pull from the edge of the screen).
+// Runs on jinsb by 34306 (github.com/34306/jinsb).
 // New here: the Camera Control click menu and the popup.
 //
 // What is known and what is not: docs/camera-pop.md. The tweak logs one line at start and errors only; every line starts
 // with "[CameraPop]".
 
-const VERSION = "0.4.1";
+const VERSION = "0.5.0";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
+const EDGE_W = 22, EDGE_TOP = 0.16, EDGE_BOTTOM = 0.84, PULL = 36;   // the strip at each side that takes the hold (width; top and bottom as fractions of the height), and how far inward a hold is pulled to bring the menu out
 const POP_Y = 0.66, MENU_SECONDS = 20;      // where the popup sits (fraction of the height), and how long an idle menu stays
 const TARGET = "SBCaptureHardwareButton", ACTION = "_captureButtonGestureRecognizerAction:";
-const BACKDROP = "camerapop-backdrop";      // name of our own recognizer; every other recognizer is iOS's Camera Control
+const BACKDROP = "camerapop-backdrop", ICON_TAP = "camerapop-icon:", EDGE = "camerapop-edge:";      // name of our own recognizer; every other recognizer is iOS's Camera Control
 
 const bool = k => { const v = pref(k); return v === true || v === 1 || v === "true" || v === "1"; };
 const num = (k, d) => { const v = Number(pref(k)); return isFinite(v) && pref(k) !== "" && pref(k) != null ? v : d; };
@@ -39,7 +41,8 @@ let ui = null;                              // the window and its views, built o
 let W = 0, H = 0;
 let pinned = null, frontApp = null, frontKnown = false;   // frontApp: null on the Home Screen
 let open = false, closing = false, landscape = false, on = true;
-let pop = null;                             // the popup: { view, tag, label, rows, apps, index }
+let pop = null;                             // the popup: { view, tag, label, rows, apps, index, y, side, tagX }
+let edge = null;                            // a hold at the edge of the screen: { side, x0, done }
 let hosted = null;                          // { app, view, presenter, scene, forward, keyboard }
 let openId = 0, made = 0;
 // One Camera Control press. id changes at the end of each press so that timers of an earlier one do nothing.
@@ -219,9 +222,23 @@ function move(progress) {                   // 0 closed, 1 open
   ui.backdrop.call("setAlpha:", progress);
 }
 // The window exists only while there is something to show: a popup, an open overlay, or one that is still sliding out.
+function edgeSides() { const v = pref("edge"); return v === "Right" ? ["R"] : v === "Left" ? ["L"] : v === "Both" ? ["L", "R"] : []; }
+// The strips at the edges take touches, so they are there only when the setting asks for them and nothing makes us step aside.
+function syncEdge() {
+  if (!ui || !ui.edges) return 0;
+  const sides = pop || open || closing || blocked() ? [] : edgeSides();
+  const hold = clamp(num("edgeHold", 0.35), 0.2, 1.5);
+  for (const e of ui.edges) {
+    e.view.setHidden_(!sides.includes(e.side));
+    if (e.hold !== hold) { e.hold = hold; e.g.setMinimumPressDuration_(hold); }
+  }
+  if (!sides.length) edge = null;
+  return sides.length;
+}
 function syncWindow() {
   if (!ui) return;
-  const want = !!pop || open || closing;
+  const strips = syncEdge();
+  const want = !!pop || open || closing || strips > 0;
   if (ui.hidden === !want) return;
   ui.hidden = !want;
   ui.window.setHidden_(!want);
@@ -313,15 +330,17 @@ function highlight(i) {
   if (old !== i) zoom(old, false);
   zoom(i, true);
   p.label.setText_(appName(p.apps[i]));
-  animate(0.12, 2, () => p.tag.call("setFrame:", [W - POP_W - 178, p.y + i * ROW + (ROW - 30) / 2, 170, 30]));
+  animate(0.12, 2, () => p.tag.call("setFrame:", [p.tagX, p.y + i * ROW + (ROW - 30) / 2, 170, 30]));
   tick();
 }
-function showPopup() {
+function showPopup(side) {
   if (pop || !ui) return false;
+  side = side < 0 ? -1 : 1;                                 // 1: at the right edge, -1: at the left
   const apps = candidates();
   if (!apps.length) { L("no apps to show"); return false; }
   const height = apps.length * ROW, y = clamp(H * POP_Y - height / 2, 70, H - 70 - height);
-  const view = make("UIView").call("initWithFrame:", [W - POP_W, y, POP_W, height]);
+  const x = side > 0 ? W - POP_W : 0, tagX = side > 0 ? x - 178 : POP_W + 8, off = side * (POP_W + 10);
+  const view = make("UIView").call("initWithFrame:", [x, y, POP_W, height]);
   view.setBackgroundColor_(color("secondarySystemBackgroundColor").call("colorWithAlphaComponent:", 0.92));
   view.layer().call("setCornerRadius:", POP_W / 2);
   const rows = apps.map((app, i) => {
@@ -329,20 +348,26 @@ function showPopup() {
     icon.setImage_(iconOf(app));
     icon.setContentMode_(1);                                  // aspect fit
     view.addSubview_(icon);
+    if (bool("tapIcons")) {                                   // a clear view over the whole row takes the tap
+      const hit = make("UIView").call("initWithFrame:", [0, i * ROW, POP_W, ROW]);
+      hit.setBackgroundColor_(color("clearColor"));
+      gesture("UITapGestureRecognizer", ICON_TAP + i, hit);
+      view.addSubview_(hit);
+    }
     return icon;
   });
-  const tag = make("UIView").call("initWithFrame:", [W - POP_W - 178, y, 170, 30]);
+  const tag = make("UIView").call("initWithFrame:", [tagX, y, 170, 30]);
   tag.setBackgroundColor_(color("secondarySystemBackgroundColor").call("colorWithAlphaComponent:", 0.92));
   tag.layer().call("setCornerRadius:", 15);
   const label = make("UILabel").call("initWithFrame:", [10, 0, 150, 30]);
   label.setTextColor_(color("labelColor"));
-  label.setTextAlignment_(2);                                 // right
+  label.setTextAlignment_(side > 0 ? 2 : 0);                  // towards the icons
   tag.addSubview_(label);
   view.call("setAlpha:", 0); tag.call("setAlpha:", 0);
-  view.call("setTransform:", [1, 0, 0, 1, POP_W + 10, 0]);
+  view.call("setTransform:", [1, 0, 0, 1, off, 0]);
   ui.pop.addSubview_(tag);
   ui.pop.addSubview_(view);
-  pop = { view, tag, label, rows, apps, index: -1, y };
+  pop = { view, tag, label, rows, apps, index: -1, y, side, tagX };
   syncWindow();
   animate(0.22, 2, () => {
     view.call("setAlpha:", 1); tag.call("setAlpha:", 1);
@@ -357,7 +382,7 @@ function hidePopup() {
   pop = null;
   animate(0.2, 2, () => {
     p.view.call("setAlpha:", 0); p.tag.call("setAlpha:", 0);
-    p.view.call("setTransform:", [1, 0, 0, 1, POP_W + 10, 0]);
+    p.view.call("setTransform:", [1, 0, 0, 1, p.side * (POP_W + 10), 0]);
     if (!open) ui.backdrop.call("setAlpha:", 0);
   });
   after(0.24, () => { p.view.removeFromSuperview(); p.tag.removeFromSuperview(); syncWindow(); });
@@ -451,14 +476,46 @@ function shortPress() {
 hooked(TARGET, ACTION, (self, orig, recognizer) => {
   let name = null;
   try { name = recognizer.name(); } catch (e) { name = null; }
-  if (name === BACKDROP) {                  // an error must end here: iOS's own method would take SpringBoard down with our recognizer
-    try { closeAll(); } catch (e) { L("backdrop", String(e)); }
+  if (name && name.startsWith("camerapop-")) {   // ours; an error must end here: iOS's own method would take SpringBoard down with our recognizer
+    try { touched(name, recognizer); } catch (e) { L(name, String(e)); }
     return;
   }
   let took = false;
   try { took = cameraControl(recognizer); } catch (e) { L("camera control", String(e)); took = false; }
   if (!took) return orig();
 });
+
+// ---- taps and holds on our own views ----
+function touched(name, r) {
+  if (name === BACKDROP) return closeAll();
+  if (name.startsWith(ICON_TAP)) return tappedIcon(Number(name.slice(ICON_TAP.length)), r);
+  if (name.startsWith(EDGE)) return heldEdge(name.slice(EDGE.length) === "L" ? "L" : "R", r);
+}
+function tappedIcon(i, r) {
+  if (r.state() !== 3 || !pop || !bool("tapIcons")) return;
+  const app = pop.apps[i];
+  if (!app) return;
+  cc.done = true;                                            // a Camera Control hold still running must not open another
+  hidePopup();
+  openApp(app);
+}
+// Hold at the edge, then pull inward: the same menu comes out on that side. Letting go leaves it there to tap an icon.
+function heldEdge(side, r) {
+  const state = r.state();
+  if (state === 1) {
+    if (pop || open || closing || blocked() || !edgeSides().includes(side)) { edge = null; return; }
+    edge = { side, x0: Number(r.call("locationInView:", ui.window)[0]), done: false };
+    tick();
+    return;
+  }
+  if (!edge || edge.side !== side) return;
+  if (state >= 3) { edge = null; return; }
+  if (state !== 2 || edge.done) return;
+  const x = Number(r.call("locationInView:", ui.window)[0]);
+  if ((side === "R" ? edge.x0 - x : x - edge.x0) < PULL) return;
+  edge.done = true;
+  if (showPopup(side === "R" ? 1 : -1)) armMenuTimer();
+}
 
 // ---- window ----
 function gesture(kind, name, view) {
@@ -493,6 +550,15 @@ function build() {
   window.setBackgroundColor_(color("clearColor"));
   whenGone(window, "setHidden:", 1);
 
+  ui.edges = ["L", "R"].map(s => {
+    const view = make("UIView").call("initWithFrame:", [s === "L" ? 0 : W - EDGE_W, H * EDGE_TOP, EDGE_W, H * (EDGE_BOTTOM - EDGE_TOP)]);
+    view.setBackgroundColor_(color("clearColor"));
+    view.setHidden_(true);
+    const g = gesture("UILongPressGestureRecognizer", EDGE + s, view);
+    g.setAllowableMovement_(10000);
+    window.addSubview_(view);
+    return { side: s, view, g, hold: 0 };
+  });
   ui.backdrop = make("UIView").call("initWithFrame:", [0, 0, W, H]);
   ui.backdrop.setBackgroundColor_(color("blackColor").call("colorWithAlphaComponent:", 0.5));
   ui.backdrop.call("setAlpha:", 0);
@@ -544,13 +610,13 @@ function hooked(cname, sel, fn) {
 const locked = () => { const m = shared("SBLockScreenManager"); return !!m && !!m.isUILocked(); };
 hooked("SBLockStateAggregator", "_updateLockState", (self, orig) => {
   orig();
-  try { if (ui && self.lockState() !== 0 && (open || pop)) closeNow(); } catch (e) { L("lock", String(e)); }
+  try { if (ui && self.lockState() !== 0 && (open || pop)) closeNow(); syncWindow(); } catch (e) { L("lock", String(e)); }
 });
 // SBWallpaperController is told about every rotation.
 hooked("SBWallpaperController", "activeInterfaceOrientationDidChangeToOrientation:willAnimateWithDuration:fromOrientation:", (self, orig, to) => {
   orig();
   landscape = to >= 3;
-  try { if (ui && landscape && (open || pop)) closeAll(); } catch (e) { L("rotation", String(e)); }
+  try { if (ui && landscape && (open || pop)) closeAll(); syncWindow(); } catch (e) { L("rotation", String(e)); }
 });
 // As the trip home starts, together with iOS's own animation. unlockedEnvironmentMode 1 = Home Screen.
 hooked("SBFluidSwitcherViewController", "layoutStateTransitionCoordinator:transitionDidBeginWithTransitionContext:", (self, orig, coordinator, context) => {
@@ -569,6 +635,7 @@ hooked("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
   try {
     frontApp = has(display, "bundleIdentifier") ? display.bundleIdentifier() : null;
     frontKnown = true;
+    syncWindow();
     if (!open) return;
     if (frontApp === pinned || (!frontApp && bool("closeOnHome"))) return close();
     if (frontApp) return;
@@ -580,9 +647,9 @@ hooked("SBControlCenterController", "_willPresent", (self, orig) => { try { if (
 hooked("SBCoverSheetPresentationManager", "_prepareForPresentationTransitionForUserGesture:", (self, orig) => { try { if (open || pop) closeAll(); } catch (e) { L("cover sheet", String(e)); } orig(); });
 hooked("SBApplication", "_didExitWithContext:", (self, orig) => { orig(); try { if (open && hosted && self.bundleIdentifier() === pinned) close(); } catch (e) { L("app exit", String(e)); } });
 
-onPrefs(() => { favorites = null; });
+onPrefs(() => { favorites = null; try { syncWindow(); } catch (e) { L("settings", String(e)); } });
 onSwitch(value => {
   on = !!value;
-  try { if (!on) closeNow(); } catch (e) { L("switch", String(e)); }
+  try { if (!on) closeNow(); syncWindow(); } catch (e) { L("switch", String(e)); }
 });
-after(1, () => { try { build(); } catch (e) { L("build", String(e)); } });
+after(1, () => { try { build(); syncWindow(); } catch (e) { L("build", String(e)); } });
