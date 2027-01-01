@@ -1,0 +1,16 @@
+{
+ "name": "IZIP Tweaks",
+ "description": "Intruder Alert: reacts when someone enters a wrong passcode.",
+ "packages": [
+  {
+   "id": "izip.intruder-alert",
+   "name": "Intruder Alert",
+   "version": "1.0.0",
+   "author": "IZIP",
+   "description": "Alerts you (Discord, ntfy, webhook, alarm, flashlight, haptic) when someone enters a wrong passcode.",
+   "section": "Security",
+   "file": "packages/izip.intruder-alert-1.0.0.json",
+   "sha256": "767a2c304774cf8c9181cb0cbcb9d997cb5c6d58b0ab13970a1d1d5e1d5c662d"
+  }
+ ]
+}

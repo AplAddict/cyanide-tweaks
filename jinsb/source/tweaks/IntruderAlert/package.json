@@ -1,0 +1,146 @@
+{
+  "id": "izip.intruder-alert",
+  "name": "Intruder Alert",
+  "version": "1.0.0",
+  "author": "IZIP",
+  "section": "Security",
+  "description": "Alerts you (Discord, ntfy, webhook, alarm, flashlight, haptic) when someone enters a wrong passcode.",
+  "prefs": [
+    {
+      "key": "enabled",
+      "title": "Enabled",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "test",
+      "title": "Test alert when the tweak starts",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "key": "template",
+      "title": "Message",
+      "kind": "text",
+      "default": "{deviceName}: {failedAttemptCount} wrong passcode attempt(s) at {time}"
+    },
+    {
+      "key": "alertAfter",
+      "title": "Alert at wrong attempt number",
+      "kind": "slider",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+    },
+    {
+      "key": "resetAlert",
+      "title": "Alert when the counter resets",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "cooldown",
+      "title": "Cooldown (seconds)",
+      "kind": "slider",
+      "default": 30,
+      "min": 0,
+      "max": 600,
+      "step": 5
+    },
+    {
+      "key": "reactAfter",
+      "title": "Haptic and flashlight at attempt",
+      "kind": "slider",
+      "default": 1,
+      "min": 1,
+      "max": 10,
+      "step": 1
+    },
+    {
+      "key": "haptic",
+      "title": "Haptic buzz",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "key": "torch",
+      "title": "Flashlight blink",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "key": "torchSeconds",
+      "title": "Blink seconds",
+      "kind": "slider",
+      "default": 3,
+      "min": 1,
+      "max": 10,
+      "step": 1
+    },
+    {
+      "key": "alarm",
+      "title": "Loud alarm",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "key": "alarmAfter",
+      "title": "Alarm at attempt",
+      "kind": "slider",
+      "default": 3,
+      "min": 1,
+      "max": 10,
+      "step": 1
+    },
+    {
+      "key": "alarmSeconds",
+      "title": "Alarm seconds",
+      "kind": "slider",
+      "default": 10,
+      "min": 1,
+      "max": 60,
+      "step": 1
+    },
+    {
+      "key": "override",
+      "title": "Override the silent switch",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "alarmFile",
+      "title": "Alarm file path (blank = system alarm)",
+      "kind": "text",
+      "default": ""
+    },
+    {
+      "key": "clipboard",
+      "title": "Copy the alert to the clipboard",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "key": "discord",
+      "title": "Discord webhook URL",
+      "kind": "text",
+      "default": ""
+    },
+    {
+      "key": "ntfy",
+      "title": "ntfy topic URL (https://ntfy.sh/yourtopic)",
+      "kind": "text",
+      "default": ""
+    },
+    {
+      "key": "webhook",
+      "title": "Generic webhook URL (JSON POST)",
+      "kind": "text",
+      "default": ""
+    },
+    {
+      "kind": "note",
+      "title": "A channel is on when its URL is filled in. Wrong attempts are read from SBFMobileKeyBag once a second; nothing runs while the tweak is off."
+    }
+  ]
+}

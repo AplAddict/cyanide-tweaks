@@ -36,3 +36,11 @@ Scripts can call `log`, `setTimeout`, `setInterval`, `r_class`, `r_sel`, `r_resp
 Only add a SpringBoard tweak after its selectors are taken from a script that already runs on Cyanide Terminus, or after an on-device check. A bad `r_msg2` call can respring the phone. Tweaks last for the current boot.
 
 Upstream: https://github.com/kolbicz/Cyanide-terminus
+
+## jinsb source
+
+Intruder Alert is also ported to [jinsb](https://github.com/34306/jinsb). Add this address in jinsb's Sources tab:
+
+`https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json`
+
+Edit `jinsb/source/tweaks/IntruderAlert/`, then run `python3 scripts/make_jinsb_source.py jinsb/source -o jinsb` and `node test/jinsb.test.js`. `scripts/make_jinsb_source.py` is from jinsb.
