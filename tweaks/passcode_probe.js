@@ -1,118 +1,124 @@
-// passcode_probe.js
-// Read-only probe for a failed-passcode counter on iOS 27 SpringBoard.
-// It calls getters only. It logs which classes and selectors exist and what
-// integer they return, then optionally watches the first counter that responds.
-// @param: switch | watch | Watch for changes | true
-// @param: number | pollMs | Poll interval (ms) | 1000
+// passcode_probe.js  v0.2.0
+// Read-only discovery. Dumps only the SpringBoard method and ivar lines whose
+// text mentions failed attempts, lockout, back-off or passcode, for the classes
+// that might hold a failed-passcode counter on iOS 27. Nothing is changed.
+// @param: number | maxLines | Max lines per object | 60
 
 (function () {
     "use strict";
 
+    var charBudget = 14000;   // remote calls are about 0.4 ms each; the run is cut off at 15 s
+
     function say(msg) {
         try { if (typeof log === "function") log("[PasscodeProbe] " + String(msg)); } catch (_) {}
     }
-
     function isPtr(v) {
         if (v === null || v === undefined) return false;
         if (typeof v === "number") return v !== 0;
         if (typeof v === "string") return v !== "" && v !== "0" && v !== "0x0";
         return true;
     }
-
+    function num(v) {
+        if (typeof v === "string") return parseInt(v, 16) || 0;
+        return Number(v) || 0;
+    }
     function cls(name) { try { return r_class(name); } catch (_) { return 0; } }
-    function responds(obj, sel) {
-        if (!isPtr(obj)) return false;
-        try { return !!r_responds(obj, sel); } catch (_) { return false; }
-    }
-    function call(obj, sel) {
-        try { return r_msg2_main(obj, sel, 0, 0, 0, 0); } catch (_) { return 0; }
-    }
+    function responds(o, s) { if (!isPtr(o)) return false; try { return !!r_responds(o, s); } catch (_) { return false; } }
+    function msg(o, s, a, b) { try { return r_msg2(o, s, a || 0, b || 0, 0, 0); } catch (_) { return 0; } }
+    function msgMain(o, s) { try { return r_msg2_main(o, s, 0, 0, 0, 0); } catch (_) { return 0; } }
 
-    // Getter-style selectors only. Nothing here has side effects.
-    var COUNTER_SELS = [
-        "failedAttempts", "failedAttemptCount", "failedPasscodeAttempts",
-        "numberOfFailedAttempts", "failedUnlockAttempts", "unlockAttemptCount",
-        "failedLockAttempts", "passcodeAttemptCount", "remainingAttempts"
-    ];
-    var STATE_SELS = [
-        "isBlocked", "isPasscodeLockedOrBlocked", "isPasscodeLocked", "isLocked",
-        "deviceLockState", "lockState", "blockedState", "biometricLockoutState",
-        "isBiometricLockedOut", "isAuthenticated", "isUILocked"
-    ];
-
-    var targets = [];
-
-    function addShared(className, selNames) {
-        var c = cls(className);
-        if (!isPtr(c)) { say(className + ": class not found"); return; }
-        say(className + ": class found");
-        for (var i = 0; i < selNames.length; i++) {
-            if (responds(c, selNames[i])) {
-                var inst = call(c, selNames[i]);
-                if (isPtr(inst)) {
-                    say(className + ": instance via +" + selNames[i]);
-                    targets.push({ name: className, obj: inst });
-                    return;
-                }
-            }
+    // Read an NSString one character at a time (no remote-memory read exists).
+    function readNS(str, cap) {
+        if (!isPtr(str)) return "";
+        var n = num(msg(str, "length"));
+        if (n > cap) n = cap;
+        if (n > charBudget) n = charBudget;
+        var out = "";
+        for (var i = 0; i < n; i++) {
+            out += String.fromCharCode(num(msg(str, "characterAtIndex:", i)));
         }
-        say(className + ": no shared instance selector responded");
+        charBudget -= n;
+        return out;
     }
 
-    addShared("SBDeviceLockController", ["sharedInstance"]);
-    addShared("SBFMobileKeyBag", ["sharedInstance", "sharedInstanceForMainDisplay"]);
-    addShared("SBUIBiometricResource", ["sharedInstance"]);
-    addShared("SBLockScreenManager", ["sharedInstance"]);
+    var KEYS = ["fail", "attempt", "lockout", "backoff", "back off", "blocked", "wrong",
+                "incorrect", "invalid", "passcode", "unlockwith", "authenticat"];
+    var fmt = KEYS.map(function (k) { return "SELF CONTAINS[c] '" + k + "'"; }).join(" OR ");
+    var predicate = 0;
+    function getPredicate() {
+        if (isPtr(predicate)) return predicate;
+        var pc = cls("NSPredicate");
+        if (!isPtr(pc)) return 0;
+        predicate = msg(pc, "predicateWithFormat:", r_nsstr(fmt));
+        return predicate;
+    }
 
-    // SBFUserAuthenticationController has no +sharedInstance on iOS 27; reach it
-    // through the lock screen manager instead.
-    for (var t = 0; t < targets.length; t++) {
-        if (targets[t].name === "SBLockScreenManager") {
-            var mgr = targets[t].obj;
-            if (responds(mgr, "userAuthController")) {
-                var ua = call(mgr, "userAuthController");
-                if (isPtr(ua)) {
-                    say("SBFUserAuthenticationController: instance via manager.userAuthController");
-                    targets.push({ name: "SBFUserAuthenticationController", obj: ua });
-                }
-            }
-            break;
+    // Split a remote NSString into lines, keep only keyword lines, then read those.
+    function dumpFiltered(label, remoteStr, maxL) {
+        if (!isPtr(remoteStr)) { say(label + ": no text returned"); return; }
+        var total = num(msg(remoteStr, "length"));
+        var pred = getPredicate();
+        if (!isPtr(pred)) { say(label + ": NSPredicate unavailable"); return; }
+        var lines = msg(remoteStr, "componentsSeparatedByString:", r_nsstr("\n"));
+        var hits = msg(lines, "filteredArrayUsingPredicate:", pred);
+        var count = num(msg(hits, "count"));
+        say(label + ": " + total + " chars, " + count + " matching lines");
+        var shown = Math.min(count, maxL);
+        for (var i = 0; i < shown; i++) {
+            if (charBudget <= 0) { say("(read budget used up)"); return; }
+            var line = readNS(msg(hits, "objectAtIndex:", i), 200);
+            say(label + " | " + line.replace(/^\s+/, ""));
         }
+        if (count > shown) say(label + ": " + (count - shown) + " more lines not shown");
     }
 
-    var watchers = [];
-    for (var k = 0; k < targets.length; k++) {
-        var tg = targets[k];
-        var all = COUNTER_SELS.concat(STATE_SELS);
-        for (var s = 0; s < all.length; s++) {
-            if (!responds(tg.obj, all[s])) continue;
-            var val = call(tg.obj, all[s]);
-            say(tg.name + "." + all[s] + " = " + String(val));
-            if (COUNTER_SELS.indexOf(all[s]) >= 0) {
-                watchers.push({ name: tg.name, obj: tg.obj, sel: all[s], last: String(val) });
-            }
+    function probeObject(label, obj, maxL) {
+        if (!isPtr(obj)) return;
+        if (responds(obj, "_shortMethodDescription")) {
+            dumpFiltered(label + " methods", msgMain(obj, "_shortMethodDescription"), maxL);
+        } else if (responds(obj, "_methodDescription")) {
+            dumpFiltered(label + " methods", msgMain(obj, "_methodDescription"), maxL);
+        } else {
+            say(label + ": no method-description helper");
+        }
+        if (responds(obj, "_ivarDescription")) {
+            dumpFiltered(label + " ivars", msgMain(obj, "_ivarDescription"), maxL);
         }
     }
 
-    if (watchers.length === 0) {
-        say("no counter selector responded. Send this log back; the next step needs a different source.");
-        return;
-    }
+    var maxPer = (typeof maxLines === "number" && maxLines > 0) ? maxLines : 60;
 
-    say("counter candidates: " + watchers.map(function (w) { return w.name + "." + w.sel; }).join(", "));
-
-    if (typeof watch !== "undefined" && watch) {
-        var ms = (typeof pollMs === "number" && pollMs >= 250) ? pollMs : 1000;
-        say("watching every " + ms + " ms. Enter a wrong passcode on the lock screen to test.");
-        setInterval(function () {
-            for (var i = 0; i < watchers.length; i++) {
-                var w = watchers[i];
-                var now = String(call(w.obj, w.sel));
-                if (now !== w.last) {
-                    say("CHANGE " + w.name + "." + w.sel + ": " + w.last + " -> " + now);
-                    w.last = now;
-                }
+    function shared(name, sels) {
+        var c = cls(name);
+        if (!isPtr(c)) { say(name + ": class not found"); return { cls: 0, obj: 0 }; }
+        for (var i = 0; i < sels.length; i++) {
+            if (responds(c, sels[i])) {
+                var inst = msgMain(c, sels[i]);
+                if (isPtr(inst)) { say(name + ": class found, instance via +" + sels[i]); return { cls: c, obj: inst }; }
             }
-        }, ms);
+        }
+        say(name + ": class found, no shared instance");
+        return { cls: c, obj: 0 };
     }
+
+    var kb = shared("SBFMobileKeyBag", ["sharedInstance"]);
+    var mgr = shared("SBLockScreenManager", ["sharedInstance"]);
+    var bio = shared("SBUIBiometricResource", ["sharedInstance"]);
+
+    if (isPtr(kb.obj)) probeObject("SBFMobileKeyBag", kb.obj, maxPer);
+    if (isPtr(mgr.obj)) probeObject("SBLockScreenManager", mgr.obj, maxPer);
+    if (isPtr(bio.obj)) probeObject("SBUIBiometricResource", bio.obj, maxPer);
+
+    // Classes that may exist under iOS 27. Class-side methods only.
+    var OTHERS = ["SBFUserAuthenticationController", "SBFMobileKeyBagState", "SBFPasscodeAttemptTracker",
+                  "SBFLockoutController", "SBDeviceLockController", "CSPasscodeViewController",
+                  "SBUIPasscodeLockViewBase", "SBFAuthenticationRequest"];
+    for (var k = 0; k < OTHERS.length; k++) {
+        var c = cls(OTHERS[k]);
+        if (!isPtr(c)) { say(OTHERS[k] + ": class not found"); continue; }
+        say(OTHERS[k] + ": class found");
+        probeObject(OTHERS[k], c, 30);
+    }
+
+    say("done. budget left: " + charBudget);
 })();
