@@ -1,7 +1,7 @@
 {
   "id": "izip.camera-control-probe",
   "name": "Camera Control Probe",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "IZIP",
   "section": "Diagnostics",
   "description": "Read-only probe: logs what SpringBoard does when you touch, press, or slide the Camera Control button (objects, recognizers, selectors, values, timing, frontmost app). Changes nothing.",
@@ -38,9 +38,9 @@
     },
     {
       "key": "autoHook",
-      "title": "Watch the button's own methods found by the dump",
+      "title": "Watch every method the dump found (risky: ended SpringBoard on 0.1.0)",
       "kind": "switch",
-      "default": true
+      "default": false
     },
     {
       "key": "autoHookOwned",
@@ -50,9 +50,9 @@
     },
     {
       "key": "values",
-      "title": "Read values (state, position, force, delta) on each event",
+      "title": "Read values on each event (round 2; can be risky)",
       "kind": "switch",
-      "default": true
+      "default": false
     },
     {
       "key": "viewProbe",

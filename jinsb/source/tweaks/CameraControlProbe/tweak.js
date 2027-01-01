@@ -11,7 +11,7 @@
 //  * Lines are rate limited (per second, per method, in total). Setting "logging" off makes the hooks pass the call on.
 //  * Messages are only reads: class, respondsToSelector:, valueForKey:, description, state, getters found by the dump.
 // Everything that came from the web (class names) is unverified and is only ever looked up, never assumed.
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 const START = Date.now();
 const TARGET = "SBCaptureHardwareButton";
 const CHUNK = 420;
@@ -29,6 +29,11 @@ const RELATED = ["SBCaptureHardwareButtonFullPressRecognizer", "SBCaptureHardwar
   "SBCameraOverlayUISceneController", "_UIAbstractDynamicButtonGestureRecognizer", "SBCameraControl", "SBCameraHardwareButton", "CAMCaptureCameraControl", "CSCameraControl"];
 const OVERLAY_VIEWS = ["SBCaptureButtonCoachingHUDLabelWrapperView", "SBCaptureButtonCoachingHUDGlyphView", "SBCaptureButtonCoachingHUDButtonHighlight", "SBCaptureButtonCoachingHUDLabel"];
 
+// Seen on the phone in the 0.1.0 dump (iOS 27.0.1): SBCameraHardwareButton and the UIKit "dynamic button" recognizer. These are the only hooks
+// placed by default now; the 0.1.0 "watch every method the dump found" mode (42 hooks plus getter reads) ended SpringBoard on the first touch.
+const CUR_CAM = ["handleButtonEvent:", "performActionsForButtonDown:", "performActionsForButtonUp:", "performActionsForButtonLongPress:", "cancelHardwareButtonPress",
+  "_deferCameraPressesToApplication:", "_deferCameraPressesToSpringBoard", "_deferToForegroundApp", "physicalButtonSceneOverridesDidChange:"];
+const CUR_REC = ["_dynamicButtonsBegan:withEvent:", "_dynamicButtonsChanged:withEvent:", "_dynamicButtonsEnded:withEvent:", "_dynamicButtonsCancelled:withEvent:"];
 const FIXED = ["isEnabled", "numberOfTouches", "isPressed", "isButtonDown", "isDown", "force", "maximumPossibleForce", "pressure", "progress", "position", "value",
   "delta", "translation", "velocity", "stage", "phase", "intensity", "slideValue", "isSliding", "isCaptureButtonFullyPressed", "_isCaptureButtonFullyPressed", "captureButtonClickCount"];
 const WITH_VIEW = ["translationInView:", "velocityInView:", "locationInView:"];       // take a view; nil means the window
@@ -59,7 +64,7 @@ function chainOf(c) {                            // the superclasses of a class 
 const cfg = { active: true };
 function readCfg() {
   cfg.logging = bool("logging", true); cfg.dump = bool("dump", true); cfg.related = bool("dumpRelated", true); cfg.ivars = bool("probeIvars", true);
-  cfg.autoHook = bool("autoHook", true); cfg.owned = bool("autoHookOwned", false); cfg.values = bool("values", true); cfg.viewProbe = bool("viewProbe", true);
+  cfg.autoHook = bool("autoHook", false); cfg.owned = bool("autoHookOwned", false); cfg.values = bool("values", false); cfg.viewProbe = bool("viewProbe", true);
   cfg.maxPerSec = Math.max(1, num("maxPerSec", 25)); cfg.minGapMs = Math.max(0, num("minGapMs", 40)); cfg.maxLines = Math.max(10, num("maxLines", 1500));
 }
 
@@ -367,6 +372,8 @@ try {
   watchFront();
   if (cls(TARGET)) tryHooks(TARGET, KNOWN, "always");
   else raw("CCP " + TARGET + " does not exist on this device");
+  tryHooks("SBCameraHardwareButton", CUR_CAM, "curated");
+  tryHooks("_UIAbstractDynamicButtonGestureRecognizer", CUR_REC, "curated");
   if (cfg.dump) dump("start");
   every(5, summary);
   let inPrefs = false;

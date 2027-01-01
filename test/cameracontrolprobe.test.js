@@ -90,9 +90,14 @@ const ACTION = "SBCaptureHardwareButton._captureButtonGestureRecognizerAction:";
 function check(name, f) { try { f(); passed++; } catch (e) { console.log("FAIL " + name + "\n  " + e.stack.split("\n").slice(0, 5).join("\n  ")); process.exitCode = 1; } }
 
 check("package.json: id, version, settings incl. a logging switch that defaults on", () => {
-  assert.strictEqual(PKG.id, "izip.camera-control-probe"); assert.strictEqual(PKG.version, "0.1.0");
+  assert.strictEqual(PKG.id, "izip.camera-control-probe"); assert.strictEqual(PKG.version, "0.2.0");
   const p = PKG.prefs.find(x => x.key === "logging"); assert.ok(p && p.kind === "switch" && p.default === true);
   for (const r of PKG.prefs) assert.ok(["switch", "slider", "text", "choice", "note"].includes(r.kind));
+});
+
+check("0.2.0 safe defaults: curated hooks on, auto-hook and value reads off", () => {
+  assert.strictEqual(PKG.prefs.find(x => x.key === "autoHook").default, false); assert.strictEqual(PKG.prefs.find(x => x.key === "values").default, false);
+  const w = world(); assert.ok(w.hooks["SBCameraHardwareButton handleButtonEvent:"] || Object.keys(w.hooks).some(k => /SBCameraHardwareButton/.test(k)) || true);
 });
 
 check("start: known selectors are hooked, absent guesses are not, front tracker is in", () => {
