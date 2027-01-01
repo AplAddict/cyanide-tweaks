@@ -119,7 +119,7 @@ function makeWorld(opts) {
   let origCalls0 = 0;
   world.press = (state, extra) => { const before = origCalls; world.ios(state, extra); return origCalls - before; };   // how many times iOS's own method was reached
   world.ours = name => { const rec = recognizers.find(r => r.name === name); const o = fake("ours", { name: name, state: 3 }); const before = origCalls; action("self", () => { origCalls++; }, o); return origCalls - before; };
-  world.touch = (name, state, x) => { const o = fake("ours", { name: name, state: state, "locationInView:": () => [x === undefined ? 0 : x, 400] }); const before = origCalls; action("self", () => { origCalls++; }, o); return origCalls - before; };
+  world.touch = (name, state, x, y) => { const o = fake("ours", { name: name, state: state, "locationInView:": () => [x === undefined ? 0 : x, y === undefined ? 400 : y] }); const before = origCalls; action("self", () => { origCalls++; }, o); return origCalls - before; };
   world.frames = () => calls.filter(c => c.sel === "initWithFrame:" && Array.isArray(c.args[0])).map(c => c.args[0]);
   world.visible = () => world.windowHidden.length && world.windowHidden[world.windowHidden.length - 1] === false;
   world.count = (s) => calls.filter(c => c.sel === s).length;
@@ -141,7 +141,7 @@ const holdOpen = (w, n) => { w.press(1, K(n)); w.advance(0.9); w.press(3, K(n));
 
 // ---- package ----
 check("package has the requested id, version and credits", () => {
-  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.5.0");
+  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.5.1");
   for (const w of ["PullOver Pro", "Jond_ie", "c1d3r", "GPL-3.0"]) assert.ok(PKG.description.includes(w) || PKG.author.includes(w), w);
   assert.ok(fs.existsSync(path.join(DIR, "LICENSE")) && /GNU GENERAL PUBLIC LICENSE/.test(fs.readFileSync(path.join(DIR, "LICENSE"), "utf8")));
   assert.ok(/GPL-3\.0/.test(SRC.slice(0, 1200)) && /c1d3r/.test(SRC.slice(0, 1200)) && /Jond_ie/.test(SRC.slice(0, 1200)));
@@ -157,7 +157,7 @@ check("no slide, diagnostics or self-test code or settings are left", () => {
 check("starts with nothing on screen, hooks the Camera Control action and logs one line", () => {
   const w = makeWorld({});
   assert.ok(w.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"] && w.hooks["SpringBoard frontDisplayDidChange:"]);
-  assert.deepStrictEqual(w.logs, ["[CameraPop] ready 0.5.0"]);
+  assert.deepStrictEqual(w.logs, ["[CameraPop] ready 0.5.1"]);
   assert.ok(!w.windowHidden.includes(false), "window was shown at start");
   assert.deepStrictEqual(w.recognizers.map(r => r.name), ["camerapop-edge:L", "camerapop-edge:R", "camerapop-backdrop"], "the backdrop and the two (hidden) edge strips");
 });
@@ -169,7 +169,7 @@ check("a missing class or a failing hook is logged, not thrown", () => {
 });
 check("a normal session logs nothing beyond the start line", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1); tap(w, 10, 1); holdOpen(w, 50); w.advance(2);
-  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready 0.5.0"], w.logs.join(" || "));   // (the fake has no keyboard focus method)
+  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready 0.5.1"], w.logs.join(" || "));   // (the fake has no keyboard focus method)
 });
 
 // ---- pass-through ----
@@ -299,6 +299,7 @@ check("opening the menu over the overlay and holding swaps the app", () => {
 
 // ---- tapping an icon, and the edge hold ----
 const popupAt = w => w.frames().filter(f => f[2] === 72 && f[3] === 5 * 58).map(f => f[0]);
+const popupY = w => w.frames().filter(f => f[2] === 72 && f[3] === 5 * 58).map(f => f[1]);
 check("tapping an icon in the menu opens that app; the hold of a Camera Control click does not open a second", () => {
   const w = makeWorld({ front: "com.apple.mobilesms" }); openMenu(w); w.advance(1);
   assert.ok(w.recognizers.some(r => r.name === "camerapop-icon:4"), "one tap recognizer per app");
@@ -323,6 +324,16 @@ check("edge hold on the right: a hold does nothing, a pull inward brings the men
   w.touch("camerapop-edge:R", 2, 390); assert.deepStrictEqual(popupAt(w), [W - 72]);
   w.touch("camerapop-edge:R", 2, 300); w.touch("camerapop-edge:R", 3, 300); w.advance(2); assert.strictEqual(popupAt(w).length, 1, "shown once"); assert.ok(w.visible());
   w.touch("camerapop-icon:1", 3); w.advance(1); assert.strictEqual(w.presenters.length, 1); assert.ok(w.presenters[0].app !== "com.apple.camera");
+});
+check("the edge strips run along both sides, nearly the whole height, and the menu comes out at the height of the finger", () => {
+  const w = makeWorld({ prefs: { edge: "Both" } });
+  const strips = w.frames().filter(f => f[2] === 48).sort((a, b) => a[0] - b[0]);
+  assert.deepStrictEqual(strips.map(f => f[0]), [0, W - 48]); assert.ok(strips.every(f => f[1] <= H * 0.06 && f[1] + f[3] >= H * 0.94), JSON.stringify(strips));
+  for (const [y, want] of [[150, 70], [500, 500 - 145], [900, H - 70 - 290]]) {
+    const v = makeWorld({ prefs: { edge: "Right" } }); v.touch("camerapop-edge:R", 1, 430, y); v.touch("camerapop-edge:R", 2, 380, y);
+    assert.deepStrictEqual(popupY(v), [want], "finger at " + y);
+  }
+  const c = makeWorld({}); openMenu(c); assert.ok(Math.abs(popupY(c)[0] - (H * 0.66 - 145)) < 0.01, "Camera Control keeps its place");
 });
 check("edge hold on the left brings the same menu out at the left", () => {
   const w = makeWorld({ prefs: { edge: "Left" } });

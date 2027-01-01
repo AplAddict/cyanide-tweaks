@@ -1,8 +1,8 @@
 {
   "id": "izip.camera-pop",
   "name": "Camera Pop",
-  "version": "0.5.0",
-  "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r (Will Smillie); press handling after Triggr Lite and edge pull after Edge Launcher, both by Jond_ie. GPL-3.0",
+  "version": "0.5.1",
+  "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r (Will Smillie). GPL-3.0",
   "section": "System",
   "only": "bar",
   "description": "Experimental. Double click Camera Control and your recent apps pop out at the right edge; single clicks move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. Tap an icon to open it. Optionally hold at the screen edge and pull inward to bring the menu out. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0.",
@@ -91,7 +91,7 @@
     },
     {
       "key": "edge",
-      "title": "Hold at the screen edge, then pull inward, to bring out the menu (takes touches in a thin strip at that edge)",
+      "title": "Hold at the screen edge, then pull inward, to bring out the menu at the height of your finger (takes touches in a strip at that edge)",
       "kind": "choice",
       "default": "Off",
       "options": [

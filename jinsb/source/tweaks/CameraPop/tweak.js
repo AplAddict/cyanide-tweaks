@@ -1,25 +1,24 @@
-// Camera Pop 0.5.0 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
+// Camera Pop 0.5.1 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
 //
 // Camera Control replaces PullOver's always-visible handle. Default ("Clicks"): double click it and your recent apps (or
 // favorites) pop out at the right edge; each single click moves the highlight on; hold a click to open the highlighted app
 // as a PullOver-style overlay; double click again to close the menu. Nothing is on screen until the menu opens.
 //
-// Credits. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), which is based on PullOver by c1d3r (Will
+// Credits. Adapted from PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), which is based on PullOver by c1d3r (Will
 // Smillie). Both are GPL-3.0, and so is this file (see LICENSE next to it). Taken from PullOver Pro, with changes: the app
 // hosting (scene, presenter, keyboard), the window and slide-in panel, the recent/favorite app lookup, the close rules and
-// the SBCaptureHardwareButton recognizer-target trick. The way a press is decided at its start and followed to its end, and
-// left alone during a call or in Camera, follows Triggr Lite 1.0.6 by Jond_ie. The edge hold and pull follows Edge Launcher 1.1.1 by Jond_ie (hold, then pull from the edge of the screen).
-// Runs on jinsb by 34306 (github.com/34306/jinsb).
+// the SBCaptureHardwareButton recognizer-target trick.
+//
 // New here: the Camera Control click menu and the popup.
 //
 // What is known and what is not: docs/camera-pop.md. The tweak logs one line at start and errors only; every line starts
 // with "[CameraPop]".
 
-const VERSION = "0.5.0";
+const VERSION = "0.5.1";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
-const EDGE_W = 22, EDGE_TOP = 0.16, EDGE_BOTTOM = 0.84, PULL = 36;   // the strip at each side that takes the hold (width; top and bottom as fractions of the height), and how far inward a hold is pulled to bring the menu out
+const EDGE_W = 48, EDGE_TOP = 0.05, EDGE_BOTTOM = 0.95, PULL = 36;   // the strip at each side that takes the hold (width; top and bottom as fractions of the height), and how far inward a hold is pulled to bring the menu out
 const POP_Y = 0.66, MENU_SECONDS = 20;      // where the popup sits (fraction of the height), and how long an idle menu stays
 const TARGET = "SBCaptureHardwareButton", ACTION = "_captureButtonGestureRecognizerAction:";
 const BACKDROP = "camerapop-backdrop", ICON_TAP = "camerapop-icon:", EDGE = "camerapop-edge:";      // name of our own recognizer; every other recognizer is iOS's Camera Control
@@ -333,12 +332,12 @@ function highlight(i) {
   animate(0.12, 2, () => p.tag.call("setFrame:", [p.tagX, p.y + i * ROW + (ROW - 30) / 2, 170, 30]));
   tick();
 }
-function showPopup(side) {
+function showPopup(side, at) {      // at: the height the menu is centred on (the finger); by default lower on the screen
   if (pop || !ui) return false;
   side = side < 0 ? -1 : 1;                                 // 1: at the right edge, -1: at the left
   const apps = candidates();
   if (!apps.length) { L("no apps to show"); return false; }
-  const height = apps.length * ROW, y = clamp(H * POP_Y - height / 2, 70, H - 70 - height);
+  const height = apps.length * ROW, y = clamp((at === undefined ? H * POP_Y : at) - height / 2, 70, H - 70 - height);
   const x = side > 0 ? W - POP_W : 0, tagX = side > 0 ? x - 178 : POP_W + 8, off = side * (POP_W + 10);
   const view = make("UIView").call("initWithFrame:", [x, y, POP_W, height]);
   view.setBackgroundColor_(color("secondarySystemBackgroundColor").call("colorWithAlphaComponent:", 0.92));
@@ -504,17 +503,19 @@ function heldEdge(side, r) {
   const state = r.state();
   if (state === 1) {
     if (pop || open || closing || blocked() || !edgeSides().includes(side)) { edge = null; return; }
-    edge = { side, x0: Number(r.call("locationInView:", ui.window)[0]), done: false };
+    const at = r.call("locationInView:", ui.window);
+    edge = { side, x0: Number(at[0]), done: false };
+    L("edge hold", side, "at", Math.round(at[0]), Math.round(at[1]), "front:", frontApp || "Home Screen");
     tick();
     return;
   }
   if (!edge || edge.side !== side) return;
   if (state >= 3) { edge = null; return; }
   if (state !== 2 || edge.done) return;
-  const x = Number(r.call("locationInView:", ui.window)[0]);
+  const at = r.call("locationInView:", ui.window), x = Number(at[0]);
   if ((side === "R" ? edge.x0 - x : x - edge.x0) < PULL) return;
   edge.done = true;
-  if (showPopup(side === "R" ? 1 : -1)) armMenuTimer();
+  if (showPopup(side === "R" ? 1 : -1, Number(at[1]))) armMenuTimer();
 }
 
 // ---- window ----
