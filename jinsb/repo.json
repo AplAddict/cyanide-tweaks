@@ -26,12 +26,12 @@
   {
    "id": "izip.intruder-alert",
    "name": "Intruder Alert",
-   "version": "1.1.1",
+   "version": "1.1.2",
    "author": "IZIP",
    "description": "Alerts you (Discord, ntfy, webhook, alarm, flashlight, haptic, dancing keypad, location) when someone enters a wrong passcode.",
    "section": "Security",
-   "file": "packages/izip.intruder-alert-1.1.1.json",
-   "sha256": "9bbb7f4bc7addc6a64023931b2031f51f300faf2801c6c408153a7c50629d1fa"
+   "file": "packages/izip.intruder-alert-1.1.2.json",
+   "sha256": "3801007d09438b5e499fc7f66d592adf3d42f7bb07d440cb181e3229f6a55bc6"
   }
  ]
 }

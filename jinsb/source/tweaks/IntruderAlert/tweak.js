@@ -1,7 +1,7 @@
 // Intruder Alert for jinsb. Reads SBFMobileKeyBag.state.failedAttemptCount on a timer.
 // jinsb hands NSString, NSNumber, NSArray and NSDictionary results over as plain JavaScript values, so no message can be
 // chained onto them; only other objects (NSURL, NSData, a view, ...) are handles. Switch settings arrive as true/false or 1/0.
-const VERSION = "1.1.1";
+const VERSION = "1.1.2";
 let on = true, last = -1, lastFire = 0, stopPoll = null, pollEvery = 0, maxAttempts = 0, readFailed = false, slowLogged = 0;
 const fx = { gen: 0, torch: null, player: null, session: null, prevCat: null, haptic: null, loc: null };
 
@@ -265,22 +265,23 @@ function tryFx(name, f) { try { say("effect " + name + ": " + f()); } catch (e) 
 // ---------- engine ----------
 function fire(trigger, count, max, blocked) {
   const t0 = Date.now(), cool = num("cooldown", 30) * 1000, test = trigger === "test", reset = trigger === "counter-reset";
-  const due = after_ => test || (!reset && count >= after_ && (t0 - lastFire >= cool || count === after_));
-  const alert = test || reset || due(num("alertAfter", 1));
-  const react = due(num("reactAfter", 1)), sound = due(num("alarmAfter", 3));
+  // The cooldown only rate-limits what is SENT (channels, location). Local reactions happen on every wrong attempt from their threshold on.
+  const local = n => test || (!reset && count >= n);
+  const alert = test || reset || (count >= num("alertAfter", 1) && (t0 - lastFire >= cool || count === num("alertAfter", 1)));
+  const react = local(num("reactAfter", 1)), sound = local(num("alarmAfter", 3));
   if (!reset && !test) {      // an enabled effect that does not run says why
-    const skipped = (name, isDue, n) => { if (bool(name) && !isDue) say("effect " + name + " skipped: " + (count < n ? "waits for attempt " + n + " (now " + count + ")" : "cooldown")); };
+    const skipped = (name, isDue, n) => { if (bool(name) && !isDue) say("effect " + name + " skipped: " + "waits for attempt " + n + " (now " + count + ")"); };
     skipped("haptic", react, num("reactAfter", 1)); skipped("torch", react, num("reactAfter", 1)); skipped("dance", react, num("reactAfter", 1)); skipped("alarm", sound, num("alarmAfter", 3));
+    if (count >= num("alertAfter", 1) && !alert) say("channels skipped: cooldown (" + num("cooldown", 30) + " s)");
   }
-  const cooling = !test && !reset && [num("alertAfter", 1), num("reactAfter", 1), num("alarmAfter", 3)].some(n => count >= n);
-  if (!alert && !react && !sound) { say((cooling ? "suppressed by cooldown" : "no threshold reached") + " (count " + count + ")"); return; }
-  lastFire = t0;
+  if (!alert && !react && !sound) { say((count >= num("alertAfter", 1) ? "suppressed by cooldown" : "no threshold reached") + " (count " + count + ")"); return; }
+  if (alert) lastFire = t0;
   const ev = Object.assign({ app: "IZIP Intruder Alert", version: VERSION, time: new Date(t0).toISOString(), trigger: blocked ? "device-blocked" : trigger,
     failedAttemptCount: count, maxAttempts: max, permanentlyBlocked: !!blocked }, info());
   const text = render(str("template") || "{deviceName}: {failedAttemptCount} wrong passcode attempt(s) at {time}", ev);
   say("EVENT " + ev.trigger + " count " + count + ": " + text);
   if (alert) say("channels: " + (sendChannels(ev, text).join(", ") || "none configured"));
-  if (!reset && bool("location")) tryFx("location", () => { const s = locStart(); after(4, () => locFollowUp(ev, 2)); return s; });
+  if (!reset && alert && bool("location")) tryFx("location", () => { const s = locStart(); after(4, () => locFollowUp(ev, 2)); return s; });
   if (!reset) {
     if (react && bool("haptic")) tryFx("haptic", haptic);
     if (react && bool("torch")) tryFx("torch", () => torch(num("torchSeconds", 3)));

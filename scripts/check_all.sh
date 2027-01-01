@@ -15,9 +15,15 @@ python3 scripts/validate_repo.py
 python3 scripts/validate_jinsb.py
 
 # The committed jinsb feed must hash to what repo.json says (fresh clone, no rebuild).
-want=$(python3 -c "import json;print(json.load(open('jinsb/repo.json'))['packages'][0]['sha256'])")
-have=$(sha256sum jinsb/packages/*.json | cut -d' ' -f1)
-[ "$want" = "$have" ] || { echo "jinsb sha256 mismatch: $want != $have" >&2; exit 1; }
+python3 - <<'PY'
+import hashlib, json, sys
+repo = json.load(open("jinsb/repo.json"))
+for p in repo["packages"]:
+    have = hashlib.sha256(open("jinsb/" + p["file"], "rb").read()).hexdigest()
+    if have != p["sha256"]:
+        sys.exit("jinsb sha256 mismatch for %s: %s != %s" % (p["id"], p["sha256"], have))
+PY
+have=ok
 echo "jinsb sha256 ok: $have"
 
 # On a clean tree, rebuilding must not change anything (a change means a committed output is stale).

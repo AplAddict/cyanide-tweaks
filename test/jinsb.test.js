@@ -85,8 +85,9 @@ check("arms and polls once a second", () => run({}, a => { assert.ok(has(a, "arm
 check("no timers when disabled", () => run({ enabled: false }, a => { assert.ok(has(a, "disabled in settings")); assert.strictEqual(a.timers.length, 0); }));
 check("wrong attempt fires an event and a reset alerts", () => run({}, a => { wrong(a); assert.ok(has(a, "EVENT failed-attempt count 1")); a.advance(40000); a.setCount(0); a.tick(); assert.ok(has(a, "EVENT counter-reset")); }));
 check("cooldown suppresses but the threshold attempt gets through", () => run({ alarmAfter: 3, alarm: true, cooldown: 600 }, a => {
-  wrong(a, 1); a.advance(1000); wrong(a, 2); assert.ok(has(a, "suppressed by cooldown"));
+  wrong(a, 1); a.advance(1000); wrong(a, 2); assert.ok(has(a, "channels skipped: cooldown"));
   a.advance(1000); wrong(a, 3); assert.ok(has(a, "effect alarm:"), a.logs.join("\n"));
+  a.advance(1000); a.logs.length = 0; wrong(a, 4); assert.ok(has(a, "effect alarm:"), "alarm must repeat on every attempt past its threshold");
 }));
 check("discord card is ASCII JSON with an embed", () => run({ discord: WEBHOOK }, a => {
   wrong(a); const b = a.http[0].body; assert.ok(/^[\x20-\x7e]*$/.test(b), b);
@@ -219,11 +220,11 @@ check("12 the tweak declares no name that shadows a jinsb function", () => {
 });
 check("13 version is the same in tweak.js, package.json, repo.json and the built package", () => {
   const v = /const VERSION = "([^"]+)"/.exec(SRC)[1], pkg = JSON.parse(fs.readFileSync(ROOT + "/jinsb/source/tweaks/IntruderAlert/package.json", "utf8"));
-  const repo = JSON.parse(fs.readFileSync(ROOT + "/jinsb/repo.json", "utf8")).packages[0];
+  const repo = JSON.parse(fs.readFileSync(ROOT + "/jinsb/repo.json", "utf8")).packages.find(x => x.id === "izip.intruder-alert");
   assert.strictEqual(pkg.version, v); assert.strictEqual(repo.version, v); assert.strictEqual(repo.file, "packages/izip.intruder-alert-" + v + ".json");
   const data = fs.readFileSync(ROOT + "/jinsb/" + repo.file); assert.strictEqual(crypto.createHash("sha256").update(data).digest("hex"), repo.sha256);
   const built = JSON.parse(data.toString("utf8")); assert.strictEqual(built.script, SRC); assert.strictEqual(built.version, v);
-  assert.deepStrictEqual(fs.readdirSync(ROOT + "/jinsb/packages"), ["izip.intruder-alert-" + v + ".json"]);
+  assert.ok(fs.readdirSync(ROOT + "/jinsb/packages").includes("izip.intruder-alert-" + v + ".json")); assert.strictEqual(fs.readdirSync(ROOT + "/jinsb/packages").filter(f => f.startsWith("izip.intruder-alert-")).length, 1);
 });
 check("13 every preference the tweak reads exists in package.json", () => {
   const pkg = JSON.parse(fs.readFileSync(ROOT + "/jinsb/source/tweaks/IntruderAlert/package.json", "utf8")), keys = new Set(pkg.prefs.map(p => p.key));
@@ -249,9 +250,10 @@ check("15 location: missing private methods are caught and logged", () => run({ 
 check("15 location: an authorized manager is used as is", () => run({ location: true }, a => { wrong(a); assert.ok(has(a, "updating (authorization 3)")); assert.ok(!a.calls.includes("mgr.requestWhenInUseAuthorization")); a.flush(); assert.ok(has(a, "location fix 5,6")); }, { fix: [5, 6] }));
 check("16 an enabled effect that waits for its threshold says so", () => run({ alarm: true, alarmAfter: 3, haptic: true, reactAfter: 1 }, a => {
   wrong(a, 1); assert.ok(has(a, "effect alarm skipped: waits for attempt 3 (now 1)"), a.logs.join("\n")); assert.ok(!has(a, "effect haptic skipped"));
-  a.advance(1000); wrong(a, 2); assert.ok(has(a, "effect alarm skipped: waits for attempt 3 (now 2)")); assert.ok(has(a, "effect haptic skipped: cooldown"));
+  a.advance(1000); wrong(a, 2); assert.ok(has(a, "effect alarm skipped: waits for attempt 3 (now 2)")); assert.ok(has(a, "effect haptic:") && !has(a, "effect haptic skipped"), "reactions are not held back by the cooldown");
   a.advance(1000); wrong(a, 3); assert.ok(has(a, "effect alarm:")); assert.strictEqual(a.logs.filter(l => l.includes("effect alarm skipped")).length, 2);
 }));
 check("16 disabled effects and the test alert never log a skip", () => run({ test: true }, a => { assert.ok(!has(a, "skipped")); wrong(a); assert.ok(!has(a, "skipped")); }));
 check("16 below every threshold the log says so instead of blaming the cooldown", () => run({ alertAfter: 2, reactAfter: 2, alarmAfter: 3 }, a => { wrong(a, 1); assert.ok(has(a, "no threshold reached (count 1)")); }));
+check("17 the dance happens on every quick wrong attempt, not only the first", () => run({ dance: true, cooldown: 600 }, a => { const b = []; wrong(a, 1); a.advance(2000); a.logs.length = 0; wrong(a, 2); assert.ok(has(a, "effect dance:")); assert.ok(has(a, "channels skipped: cooldown")); }, { views: { SBGlassPasscodeNumberPadButton: Array.from({ length: 10 }, () => ({ class: () => "SBGlassPasscodeNumberPadButton", layer: () => ({ addAnimation_forKey_() {} }) })) } }));
 console.log("all " + passed + " passed");
