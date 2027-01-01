@@ -29,10 +29,10 @@
     {
       "id": "izip.intruder-alert",
       "name": "Intruder Alert",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "author": "IZIP",
       "symbol": "bell.badge.fill",
-      "description": "Watches the failed-passcode counter and alerts you. Channels: log, Universal Clipboard, Discord, ntfy, webhook, email relay, Pushover, Telegram, Slack, Gotify. Optional on-device warning, flash, haptic and icon dance. Network delivery needs a Cyanide build that can run completion handlers; this build logs instead.",
+      "description": "Watches the failed-passcode counter and alerts you. Fill in a channel's URL or token to turn it on: Discord, ntfy, Pushover, Telegram, Slack, Gotify, email relay, webhook. Optional on-device warning, flash and icon dance, plus Universal Clipboard. Network delivery needs a Cyanide build that can run completion handlers; this build logs instead.",
       "scriptURL": "https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/tweaks/intruder_alert.js",
       "minIOS": "27.0",
       "maxIOS": "27.2.1",

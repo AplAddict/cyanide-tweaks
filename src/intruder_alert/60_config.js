@@ -8,7 +8,7 @@ IA.config.defaults = function () {
         resetAlert: true,
         blockedAlert: true,
         location: { enabled: false },
-        channels: {},
+        channels: { log: { enabled: true }, ntfy: { server: "https://ntfy.sh" } },
         effects: {},
         messageTemplate: "{deviceName}: {failedAttemptCount} wrong passcode attempt(s) at {time}"
     };
@@ -23,8 +23,20 @@ IA.config.load = function () {
         if (raw === undefined || raw === null || raw === "") continue;
         var val = raw;
         if (p.kind === "switch") val = (raw === true || raw === "true" || raw === 1 || raw === "1");
-        else if (p.kind === "number" || p.kind === "slider") { val = Number(raw); if (!isFinite(val)) continue; }
+        else if (p.kind === "number" || p.kind === "slider") { val = Number(raw); if (!isFinite(val)) continue; if (p.int) val = Math.round(val); }
         IA.util.deepSet(cfg, p.path, val);
+    }
+    // A channel with `activeWhen` turns on by itself when any of those fields is filled in,
+    // so there is no separate switch to forget. A half-filled channel is still validated.
+    for (var c = 0; c < IA.channels.list.length; c++) {
+        var ch = IA.channels.list[c];
+        if (!ch.activeWhen) continue;
+        var cc = cfg.channels[ch.id] || (cfg.channels[ch.id] = {});
+        cc.enabled = false;
+        for (var f = 0; f < ch.activeWhen.length; f++) {
+            var fv = cc[ch.activeWhen[f]];
+            if (fv !== undefined && fv !== null && String(fv).replace(/\s+/g, "") !== "") cc.enabled = true;
+        }
     }
     IA.config.current = cfg;
     return cfg;
@@ -35,16 +47,13 @@ IA.config.validate = function (cfg) {
     var problems = [];
     if (cfg.pollMs < 250 || cfg.pollMs > 60000) problems.push("poll interval must be 250-60000 ms");
     if (cfg.cooldownSeconds < 0 || cfg.cooldownSeconds > 3600) problems.push("cooldown must be 0-3600 s");
-    var anyChannel = false;
     for (var i = 0; i < IA.channels.list.length; i++) {
         var ch = IA.channels.list[i];
         var cc = (cfg.channels && cfg.channels[ch.id]) || {};
         if (!cc.enabled) continue;
-        anyChannel = true;
         var extra = (typeof ch.validate === "function") ? ch.validate(cc) : [];
         for (var j = 0; j < extra.length; j++) problems.push(ch.label + ": " + extra[j]);
     }
-    if (!anyChannel) problems.push("no notification channel is enabled");
     return problems;
 };
 

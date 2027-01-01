@@ -1,0 +1,35 @@
+# var  config-path  [int]   -- one line per @param; the build checks both files agree
+iaEnabled masterEnabled
+iaTestOnApply testOnApply
+iaTemplate messageTemplate
+iaLocation location.enabled
+iaResetAlert resetAlert
+iaBlockedAlert blockedAlert
+iaPopup effects.popup.enabled
+iaPopupText effects.popup.text
+iaPopupSeconds effects.popup.seconds int
+iaFlash effects.flash.enabled
+iaWiggle effects.iconwiggle.enabled
+iaWiggleSeconds effects.iconwiggle.seconds int
+iaClipboard channels.clipboard.enabled
+iaDiscordUrl channels.discord.url
+iaNtfyTopic channels.ntfy.topic
+iaNtfyServer channels.ntfy.server
+iaNtfyToken channels.ntfy.token
+iaPushoverUser channels.pushover.userKey
+iaPushoverToken channels.pushover.apiToken
+iaTelegramToken channels.telegram.token
+iaTelegramChat channels.telegram.chatId
+iaSlackUrl channels.slack.url
+iaGotifyServer channels.gotify.server
+iaGotifyToken channels.gotify.token
+iaEmailRelay channels.email.relayUrl
+iaEmailTo channels.email.to
+iaEmailToken channels.email.token
+iaWebhookUrl channels.webhook.url
+iaWebhookFormat channels.webhook.format
+iaWebhookHeader channels.webhook.header
+iaPollMs pollMs int
+iaCooldown cooldownSeconds int
+iaStateSel detectorStateSel
+iaCountSel detectorCountSel

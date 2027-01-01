@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Concatenate src/intruder_alert/*.js into tweaks/intruder_alert.js.
 
-Order: params/*.params (sorted) become the @param header, then every
+Order: params/settings.params becomes the @param header (paths.txt maps each to a config path), then every
 src/intruder_alert/NN_*.js file (sorted by name) goes inside one strict IIFE.
 """
 import re
@@ -16,33 +16,68 @@ VERSION_FILE = SRC / "VERSION"
 TYPES = {"switch", "text", "color", "slider", "number"}
 
 
+GROUPS = ["General", "Reaction", "Clipboard", "Discord", "ntfy", "Pushover", "Telegram", "Slack",
+          "Gotify", "Email", "Webhook", "Advanced"]
+
+
 def main() -> int:
     version = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "0.0.0-dev"
-    params, seen, errors = [], {}, []
-    for pf in sorted((SRC / "params").glob("*.params")):
-        for n, line in enumerate(pf.read_text().splitlines(), 1):
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if not line.startswith("// @param:"):
-                errors.append(f"{pf.name}:{n}: line must start with '// @param:'")
-                continue
-            parts = [p.strip() for p in line.split("@param:", 1)[1].split("|")]
-            if len(parts) < 4 or parts[0] not in TYPES:
-                errors.append(f"{pf.name}:{n}: bad @param (need type|var|label|default)")
-                continue
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", parts[1]):
-                errors.append(f"{pf.name}:{n}: bad variable name {parts[1]!r}")
-            if parts[1] in seen:
-                errors.append(f"{pf.name}:{n}: duplicate var {parts[1]} (also {seen[parts[1]]})")
-            seen[parts[1]] = pf.name
-            if "|" in parts[2]:
-                errors.append(f"{pf.name}:{n}: '|' not allowed in label")
-            params.append(line)
+    errors, params, seen, last_group = [], [], {}, -1
+    kinds = {}
+    for n, line in enumerate((SRC / "params" / "settings.params").read_text().splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if not line.startswith("// @param:"):
+            errors.append(f"settings.params:{n}: line must start with '// @param:'")
+            continue
+        parts = [p.strip() for p in line.split("@param:", 1)[1].split("|")]
+        if len(parts) < 4 or parts[0] not in TYPES:
+            errors.append(f"settings.params:{n}: bad @param (need type|var|label|default)")
+            continue
+        kind, var, label = parts[0], parts[1], parts[2]
+        if kind == "number":
+            errors.append(f"settings.params:{n}: use slider with a range, not number (number renders as a 0-1 slider)")
+        if kind == "slider" and not (len(parts) >= 5 and re.fullmatch(r"\d+-\d+", parts[4])):
+            errors.append(f"settings.params:{n}: slider {var} needs a range like 1-30")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", var):
+            errors.append(f"settings.params:{n}: bad variable name {var!r}")
+        if var in seen:
+            errors.append(f"settings.params:{n}: duplicate var {var}")
+        seen[var] = n
+        group = label.split(" \u00b7 ")[0]
+        if group not in GROUPS:
+            errors.append(f"settings.params:{n}: label {label!r} must start with one of {GROUPS} + ' \u00b7 '")
+        else:
+            gi = GROUPS.index(group)
+            if gi < last_group:
+                errors.append(f"settings.params:{n}: group {group} is out of order")
+            last_group = max(last_group, gi)
+        kinds[var] = kind
+        params.append(line)
+    reg = []
+    mapped = set()
+    for n, line in enumerate((SRC / "params" / "paths.txt").read_text().splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        cols = line.split()
+        if len(cols) < 2 or cols[0] not in kinds:
+            errors.append(f"paths.txt:{n}: {cols[0] if cols else line!r} has no @param")
+            continue
+        mapped.add(cols[0])
+        isint = "true" if len(cols) > 2 and cols[2] == "int" else "false"
+        reg.append(f'IA.registerParam("{cols[0]}", "{cols[1]}", "{kinds[cols[0]]}", {isint});')
+    for var in kinds:
+        if var not in mapped:
+            errors.append(f"{var}: @param has no line in paths.txt")
     files = sorted(p for p in SRC.glob("[0-9][0-9]_*.js"))
     body = []
     for f in files:
-        body.append(f"// ---- {f.name} ----\n{f.read_text().rstrip()}\n")
+        text = f.read_text().rstrip().replace('"1.0.0-dev"', f'"{version}"')
+        body.append(f"// ---- {f.name} ----\n{text}\n")
+        if f.name.startswith("10_"):
+            body.append("// ---- params (generated from params/paths.txt) ----\n" + "\n".join(reg) + "\n")
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

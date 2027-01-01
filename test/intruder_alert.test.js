@@ -19,69 +19,96 @@ function boot(globals, deviceOpts) {
 const results = [];
 function check(name, fn) { try { fn(); results.push("ok  " + name); } catch (e) { results.push("FAIL " + name + " :: " + e.message); } }
 
-check("refuses to arm with no channel", () => {
-    boot({ iaEnabled: true, iaLog: false });
-    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(logs.includes("no notification channel is enabled"), logs);
-    assert.ok(!global.calls.some(c => c.timer), "armed a timer anyway");
-});
-
-check("arms on the verified selector and reads the count", () => {
-    boot({ iaEnabled: true, iaLog: true, iaPollMs: 500 });
+check("arms with defaults: log channel only, no settings touched", () => {
+    boot({});
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("detector ready"), logs);
+    assert.ok(logs.includes("channels on: log; effects on: none"), logs);
+    assert.ok(global.calls.some(c => c.timer && c.timer.ms === 1000));
+});
+
+check("arms on the verified selector and honours the poll interval", () => {
+    boot({ iaPollMs: 500 });
     assert.ok(global.calls.some(c => c.timer && c.timer.ms === 500));
-    assert.ok(/detector ready:/.test(global.calls.filter(c=>c.log).map(c=>c.log).join(" ")));
+});
+
+check("slider values are rounded to whole numbers", () => {
+    boot({ iaPollMs: 1000.6, iaCooldown: 29.7 });
+    assert.ok(global.calls.some(c => c.timer && c.timer.ms === 1001), JSON.stringify(global.calls.filter(c => c.timer).map(c => c.timer.ms)));
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(logs.includes("cooldown 30s"), logs);
 });
 
 check("bad counter selector does not arm", () => {
-    boot({ iaEnabled: true, iaLog: true, iaCountSel: "noSuchSelector" });
+    boot({ iaCountSel: "noSuchSelector" });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("not armed"), logs);
     assert.ok(!global.calls.some(c => c.timer));
 });
 
 check("disabled master switch does nothing", () => {
-    boot({ iaEnabled: false, iaLog: true });
+    boot({ iaEnabled: false });
     assert.ok(!global.calls.some(c => c.sel === "sharedInstance"));
 });
 
+check("a filled URL turns its channel on; blank channels stay off", () => {
+    boot({ iaDiscordUrl: "https://discord.com/api/webhooks/1/abc" });
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(/channels on: [^;]*discord/.test(logs), logs);
+    assert.ok(!/channels on: [^;]*(slack|telegram|ntfy|gotify|pushover|email|webhook)/.test(logs), logs);
+});
+
 check("discord channel rejects a non-discord URL before arming", () => {
-    boot({ iaEnabled: true, iaLog: false, iaDiscord: true, iaDiscordUrl: "https://example.com/hook" });
+    boot({ iaDiscordUrl: "https://example.com/hook" });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("does not look like a Discord webhook"), logs);
     assert.ok(!global.calls.some(c => c.timer));
 });
 
 check("discord channel accepts a real webhook URL and warns about HTTP", () => {
-    boot({ iaEnabled: true, iaLog: false, iaDiscord: true, iaDiscordUrl: "https://discord.com/api/webhooks/1/abc" });
+    boot({ iaDiscordUrl: "https://discord.com/api/webhooks/1/abc" });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("detector ready"), logs);
     assert.ok(logs.includes("cannot run network completion handlers"), logs);
 });
 
-check("ntfy topic is validated", () => {
-    boot({ iaEnabled: true, iaNtfy: true, iaNtfyTopic: "bad topic!" });
+check("ntfy topic is validated and its server defaults to ntfy.sh", () => {
+    boot({ iaNtfyTopic: "bad topic!" });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("topic must be"), logs);
+    const ctx = boot({ iaNtfyTopic: "good-topic" });
+    assert.strictEqual(ctx.IA.config.current.channels.ntfy.server, "https://ntfy.sh");
 });
 
 check("email relay must be https and addressed", () => {
-    boot({ iaEnabled: true, iaEmail: true, iaEmailRelay: "http://x", iaEmailTo: "not-an-email" });
+    boot({ iaEmailRelay: "http://x", iaEmailTo: "not-an-email" });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("relay URL must be https"), logs);
     assert.ok(logs.includes("not an email address"), logs);
 });
 
+check("webhook header must be 'Name: value'", () => {
+    boot({ iaWebhookUrl: "https://hooks.example.com/x", iaWebhookHeader: "no colon here" });
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(logs.includes("header must look like Name: value"), logs);
+});
+
+check("webhook URL token never reaches the log", () => {
+    boot({ iaWebhookUrl: "https://hooks.example.com/x/SUPERSECRETTOKEN", iaTestOnApply: true });
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(!logs.includes("SUPERSECRETTOKEN"), logs);
+    assert.ok(logs.includes("hooks.example.com"), logs);
+});
+
 check("template renders device + count", () => {
-    boot({ iaEnabled: true, iaLog: true, iaTestOnApply: true, iaTemplate: "{deviceName}|{failedAttemptCount}|{trigger}" });
+    boot({ iaTestOnApply: true, iaTemplate: "{deviceName}|{failedAttemptCount}|{trigger}" });
     const logged = global.calls.filter(c => c.log && c.log.includes("LOG")).map(c => c.log).join("\n");
     assert.ok(logged.includes('"deviceName":"Test Phone"'), logged);
     assert.ok(logged.includes('"trigger":"test"'), logged);
 });
 
 check("clipboard channel writes the pasteboard", () => {
-    boot({ iaEnabled: true, iaClipboard: true, iaLog: false, iaTestOnApply: true,
+    boot({ iaClipboard: true, iaTestOnApply: true,
         __install: () => {
             const put = global.__heap.put;
             const pb = put({ kind: "UIPasteboard", responds: ["setString:"], handlers: { "setString:": () => 1 } });
@@ -91,39 +118,30 @@ check("clipboard channel writes the pasteboard", () => {
 });
 
 check("poll interval out of range is rejected", () => {
-    boot({ iaEnabled: true, iaLog: true, iaPollMs: 10 });
+    boot({ iaPollMs: 10 });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("poll interval must be"), logs);
 });
 
 check("tick alerts once per rise and respects cooldown", () => {
-    const ctx = boot({ iaEnabled: true, iaLog: true, iaCooldown: 30, iaPollMs: 1000 });
+    const ctx = boot({ iaCooldown: 30, iaPollMs: 1000 });
     const timer = global.calls.filter(c => c.timer).pop().timer;
-    ctx.dev.setFails(1); timer.fn();   // establishes the baseline (first sample never alerts)
-    ctx.dev.setFails(2); timer.fn();   // first real rise -> alerts
-    ctx.dev.setFails(3); timer.fn();   // inside the 30 s cooldown window
+    ctx.dev.setFails(1); timer.fn();   // baseline
+    ctx.dev.setFails(2); timer.fn();   // first rise -> alerts
+    ctx.dev.setFails(3); timer.fn();   // inside cooldown
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("event #1 (failed-attempt, count 2)"), logs);
     assert.ok(logs.includes("suppressed by cooldown"), logs);
     assert.ok(!logs.includes("event #2"), logs);
 });
 
-check("counter reset and device lockout each alert", () => {
-    const ctx = boot({ iaEnabled: true, iaLog: true, iaResetAlert: true, iaBlockedAlert: true });
+check("counter reset alerts", () => {
+    const ctx = boot({ iaResetAlert: true });
     const timer = global.calls.filter(c => c.timer).pop().timer;
     ctx.dev.setFails(3); timer.fn();
     ctx.dev.setFails(0); timer.fn();
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("counter-reset"), logs);
-});
-
-check("webhook body is JSON and never logs the secret", () => {
-    global.IA_http_blockCall = null;
-    const ctx = boot({ iaEnabled: true, iaLog: false, iaWebhook: true, iaWebhookUrl: "https://hooks.example.com/x",
-        iaWebhookSecret: "supersecret", iaTestOnApply: true });
-    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
-    assert.ok(!logs.includes("supersecret"), logs);
-    assert.ok(logs.includes("hooks.example.com"), logs);
 });
 
 check("format helpers escape JSON and encode queries", () => {
@@ -135,73 +153,80 @@ check("format helpers escape JSON and encode queries", () => {
     assert.strictEqual(ctx.IA.format.render("{a.b}-{c}", { a: { b: 5 } }), "5-");
 });
 
-
-
-// ---- engine behaviour: tick, cooldown, reset, blocked --------------------
-function engineOf(dev) {
-    // The script runs inside an IIFE, so re-evaluate with the engine exposed.
-    return null;
-}
-
 check("pushover, telegram, slack and gotify each reject bad credentials", () => {
     const cases = [
-        [{ iaPushover: true, iaPushoverUser: "short", iaPushoverToken: "x" }, "user key must be 30"],
-        [{ iaTelegram: true, iaTelegramToken: "nope", iaTelegramChat: "abc" }, "bot token looks wrong"],
-        [{ iaSlack: true, iaSlackUrl: "https://example.com/hook" }, "hooks.slack.com"],
-        [{ iaGotify: true, iaGotifyServer: "http://g", iaGotifyToken: "tok" }, "server must be https"],
+        [{ iaPushoverUser: "short", iaPushoverToken: "x" }, "user key must be 30"],
+        [{ iaTelegramToken: "nope", iaTelegramChat: "abc" }, "bot token looks wrong"],
+        [{ iaSlackUrl: "https://example.com/hook" }, "hooks.slack.com"],
+        [{ iaGotifyServer: "http://g", iaGotifyToken: "tok" }, "server must be https"],
     ];
     for (const [g, needle] of cases) {
-        boot(Object.assign({ iaEnabled: true, iaLog: false }, g));
+        boot(g);
         const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
         assert.ok(logs.includes(needle), needle + " not found in:\n" + logs);
         assert.ok(!global.calls.some(c => c.timer), "armed despite bad config");
     }
 });
 
+check("a half-filled channel is reported, not silently ignored", () => {
+    boot({ iaTelegramToken: "123456:ABCDEFghijklmnopqrstuvwxyz0123456789" });
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(logs.includes("chat id must be a number"), logs);
+});
+
 check("a valid pushover config arms", () => {
-    boot({ iaEnabled: true, iaLog: false, iaPushover: true,
-        iaPushoverUser: "u".repeat(30), iaPushoverToken: "a".repeat(30) });
+    boot({ iaPushoverUser: "u".repeat(30), iaPushoverToken: "a".repeat(30) });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("detector ready"), logs);
 });
 
-check("effects are bounded and the icon dance targets the icon controller", () => {
-    const ctx = boot({ iaEnabled: true, iaLog: false, iaWiggle: true, iaWiggleSeconds: 9999, iaTestOnApply: true });
-    const sels = global.calls.filter(c => c.sel).map(c => c.sel);
-    // it looked for the icon controller and stopped when none existed, without throwing
+check("icon dance is time-capped and targets the icon controller", () => {
+    const ctx = boot({ iaWiggle: true, iaWiggleSeconds: 9999, iaTestOnApply: true });
     assert.ok(ctx.IA.effects.get("iconwiggle").maxSeconds === 60, "effect cap missing");
     const iconPtr = global.__heap.put({ cls: "SBIconController", responds: ["sharedInstance"], handlers: {} });
     global.__classes.SBIconController = { __ptr: iconPtr };
     const before = global.calls.length;
     const direct = ctx.IA.effects.get("iconwiggle").run({}, { seconds: 9999 }, {});
     assert.strictEqual(direct.detail, "no icon list view");
-    const during = global.calls.slice(before);
-    assert.ok(during.some(c => c.sel === "sharedInstance" && c.receiver === iconPtr),
-        "effect did not message SBIconController: " + JSON.stringify(during.map(c => c.sel)));
-    const timers = global.calls.filter(c => c.timeout).map(c => c.timeout);
-    assert.ok(timers.every(ms => ms <= 60000), "an effect scheduled past its cap: " + timers);
+    assert.ok(global.calls.slice(before).some(c => c.sel === "sharedInstance" && c.receiver === iconPtr));
+    assert.ok(global.calls.filter(c => c.timeout).every(c => c.timeout <= 60000));
 });
 
 check("secrets never reach the log even when a channel fails", () => {
-    boot({ iaEnabled: true, iaLog: true, iaTelegram: true,
-        iaTelegramToken: "123456:ABCDEFghijklmnopqrstuvwxyz0123456789", iaTelegramChat: "42", iaTestOnApply: true });
+    boot({ iaTelegramToken: "123456:ABCDEFghijklmnopqrstuvwxyz0123456789", iaTelegramChat: "42", iaTestOnApply: true });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(!logs.includes("ABCDEFghijklmnopqrstuvwxyz"), logs);
 });
 
 check("armed log shows which effects were loaded from settings", () => {
-    boot({ iaEnabled: true, iaLog: true, iaPopup: true, iaFlash: true, iaWiggle: true });
+    boot({ iaPopup: true, iaFlash: true, iaWiggle: true });
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("effects on: popup, flash, iconwiggle"), logs);
 });
 
 check("effect failures are visible in the log", () => {
-    const ctx = boot({ iaEnabled: true, iaLog: true, iaPopup: true });
-    const effect = ctx.IA.effects.get("popup");
-    effect.run = () => ({ ok: false, detail: "no window" });
+    const ctx = boot({ iaPopup: true });
+    ctx.IA.effects.get("popup").run = () => ({ ok: false, detail: "no window" });
     ctx.IA.engine.testFire();
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("effect popup failed: no window"), logs);
+});
+
+check("settings list is grouped, ordered, and compact", () => {
+    const params = SCRIPT.split("\n").filter(l => l.startsWith("// @param:")).map(l => l.split("|").map(x => x.trim()));
+    const labels = params.map(p => p[2]);
+    const groups = ["General", "Reaction", "Clipboard", "Discord", "ntfy", "Pushover", "Telegram", "Slack", "Gotify", "Email", "Webhook", "Advanced"];
+    let last = -1;
+    for (const label of labels) {
+        const g = groups.indexOf(label.split(" \u00b7 ")[0]);
+        assert.ok(g !== -1, "label without a known group: " + label);
+        assert.ok(g >= last, "group out of order at: " + label);
+        last = g;
+    }
+    assert.strictEqual(new Set(labels).size, labels.length, "duplicate labels");
+    assert.ok(params.length <= 36, "too many settings: " + params.length);
+    for (const p of params) if (p[0].endsWith("slider")) assert.ok(/^\d+-\d+$/.test(p[4]), "slider without range: " + p[2]);
+    assert.ok(!/@param: number/.test(SCRIPT), "number params render as a 0-1 slider on device");
 });
 
 const failed = results.filter(r => r.startsWith("FAIL"));

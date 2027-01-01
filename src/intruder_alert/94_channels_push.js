@@ -3,7 +3,7 @@
 // shape so a typo fails at Apply time instead of silently dropping an alert.
 
 IA.channels.register({
-    id: "pushover", label: "Pushover", group: "http",
+    id: "pushover", label: "Pushover", group: "http", activeWhen: ["userKey", "apiToken"],
     validate: function (cfg) {
         var p = [];
         if (!cfg.userKey || !/^[A-Za-z0-9]{30}$/.test(cfg.userKey)) p.push("user key must be 30 letters/digits");
@@ -19,7 +19,7 @@ IA.channels.register({
 });
 
 IA.channels.register({
-    id: "telegram", label: "Telegram bot", group: "http",
+    id: "telegram", label: "Telegram bot", group: "http", activeWhen: ["token", "chatId"],
     validate: function (cfg) {
         var p = [];
         if (!cfg.token || !/^[0-9]{6,12}:[A-Za-z0-9_-]{30,}$/.test(cfg.token)) p.push("bot token looks wrong");
@@ -34,7 +34,7 @@ IA.channels.register({
 });
 
 IA.channels.register({
-    id: "slack", label: "Slack webhook", group: "http",
+    id: "slack", label: "Slack webhook", group: "http", activeWhen: ["url"],
     validate: function (cfg) {
         var p = [];
         if (!cfg.url) p.push("URL is empty");
@@ -49,7 +49,7 @@ IA.channels.register({
 
 // Gotify: self-hosted, so the server is user-supplied and the token goes in the URL path.
 IA.channels.register({
-    id: "gotify", label: "Gotify", group: "http",
+    id: "gotify", label: "Gotify", group: "http", activeWhen: ["server", "token"],
     validate: function (cfg) {
         var p = [];
         if (!cfg.server || !/^https:\/\/[^ ]+$/.test(cfg.server)) p.push("server must be https://");

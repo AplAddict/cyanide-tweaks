@@ -4,7 +4,7 @@
 // mailbox API). Validated as config; delivery shares the HTTP capability gate.
 
 IA.channels.register({
-    id: "email", label: "Email (HTTPS relay)", group: "http",
+    id: "email", label: "Email (HTTPS relay)", group: "http", activeWhen: ["relayUrl", "to"],
     validate: function (cfg) {
         var p = [];
         if (!cfg.relayUrl) p.push("relay URL is empty");
@@ -15,7 +15,7 @@ IA.channels.register({
     },
     send: function (ev, cfg) {
         var payload = {
-            to: cfg.to, from: cfg.from || "", subject: cfg.subject || "Intruder Alert",
+            to: cfg.to, subject: "Intruder Alert",
             text: IA.format.render(IA.config.current.messageTemplate, ev), event: ev
         };
         var headers = { "Content-Type": "application/json" };

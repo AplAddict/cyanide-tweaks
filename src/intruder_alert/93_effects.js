@@ -79,16 +79,3 @@ IA.effects.register({
     },
     stop: function () {}
 });
-
-IA.effects.register({
-    id: "sound", label: "Alert sound", maxSeconds: 5,
-    run: function (ev, cfg) {
-        // AudioServicesPlaySystemSound is C; reachable only if exposed. Use the
-        // feedback generator as the dependable path and report honestly.
-        var gen = IA.util.msgMain(IA.util.clsMsg("UINotificationFeedbackGenerator", "alloc"), "init");
-        if (!IA.util.isPtr(gen)) return { ok: false, detail: "no feedback generator" };
-        IA.util.msgMain(gen, "notificationOccurred:", 2);
-        return { ok: true, detail: "haptic (system sound API not exposed to scripts)" };
-    },
-    stop: function () {}
-});

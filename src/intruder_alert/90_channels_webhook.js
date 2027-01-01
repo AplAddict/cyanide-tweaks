@@ -5,11 +5,12 @@ function webhookProblems(cfg) {
     if (!cfg.url) p.push("URL is empty");
     else if (!/^https:\/\/[^ ]+$/.test(cfg.url)) p.push("URL must be https:// with no spaces");
     if (cfg.format && ["json", "form", "text"].indexOf(cfg.format) === -1) p.push("format must be json, form or text");
+    if (cfg.header && !/^[A-Za-z0-9-]+:\s*\S.*$/.test(cfg.header)) p.push("header must look like Name: value");
     return p;
 }
 
 IA.channels.register({
-    id: "webhook", label: "Generic webhook", group: "http",
+    id: "webhook", label: "Generic webhook", group: "http", activeWhen: ["url"],
     validate: webhookProblems,
     send: function (ev, cfg) {
         var fmt = cfg.format || "json";
@@ -18,15 +19,16 @@ IA.channels.register({
         else if (fmt === "text") { body = IA.format.render(cfg.template || IA.config.current.messageTemplate, ev); ctype = "text/plain"; }
         else { body = IA.format.toJSON(ev); ctype = "application/json"; }
         var headers = { "Content-Type": ctype, "User-Agent": "IZIP-IntruderAlert/" + IA.version };
-        if (cfg.headerName && cfg.headerValue) headers[cfg.headerName] = cfg.headerValue;
-        var sig = IA.crypto.sign(cfg.secret, body);
-        if (sig.value) headers["X-IA-Signature"] = sig.algo + "=" + sig.value;
+        if (cfg.header) {
+            var hi = cfg.header.indexOf(":");
+            headers[cfg.header.slice(0, hi).replace(/\s+/g, "")] = cfg.header.slice(hi + 1).replace(/^\s+/, "");
+        }
         return IA.http.send({ method: cfg.method || "POST", url: cfg.url, headers: headers, body: body, timeoutSeconds: 15 }, "webhook");
     }
 });
 
 IA.channels.register({
-    id: "discord", label: "Discord webhook", group: "http",
+    id: "discord", label: "Discord webhook", group: "http", activeWhen: ["url"],
     validate: function (cfg) {
         var p = webhookProblems(cfg);
         if (cfg.url && cfg.url.indexOf("discord.com/api/webhooks/") === -1 && cfg.url.indexOf("discordapp.com/api/webhooks/") === -1)
@@ -35,13 +37,13 @@ IA.channels.register({
     },
     send: function (ev, cfg) {
         var content = IA.format.render(cfg.template || IA.config.current.messageTemplate, ev);
-        var body = IA.format.toJSON({ content: content, username: cfg.username || "Intruder Alert" });
+        var body = IA.format.toJSON({ content: content, username: "Intruder Alert" });
         return IA.http.send({ method: "POST", url: cfg.url, headers: { "Content-Type": "application/json" }, body: body, timeoutSeconds: 15 }, "discord");
     }
 });
 
 IA.channels.register({
-    id: "ntfy", label: "ntfy", group: "http",
+    id: "ntfy", label: "ntfy", group: "http", activeWhen: ["topic"],
     validate: function (cfg) {
         var p = [];
         if (!cfg.topic) p.push("topic is empty");
@@ -51,7 +53,7 @@ IA.channels.register({
     },
     send: function (ev, cfg) {
         var server = (cfg.server || "https://ntfy.sh").replace(/\/+$/, "");
-        var headers = { "Title": "Intruder Alert", "Priority": String(cfg.priority || 4) };
+        var headers = { "Title": "Intruder Alert", "Priority": "4" };
         if (cfg.token) headers["Authorization"] = "Bearer " + cfg.token;
         return IA.http.send({ method: "POST", url: server + "/" + cfg.topic, headers: headers,
             body: IA.format.render(IA.config.current.messageTemplate, ev), timeoutSeconds: 15 }, "ntfy");
