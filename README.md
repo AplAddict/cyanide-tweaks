@@ -1,50 +1,50 @@
-# IZIP Cyanide Tweaks
+# IZIP tweaks
 
-Custom tweak source for [Cyanide Terminus](https://github.com/kolbicz/Cyanide-terminus). This is not a fork of the app. Cyanide's Sources tab fetches this JSON and downloads the scripts.
+JavaScript tweaks for SpringBoard on iOS 27, published as two sources. jinsb has Intruder Alert and Camera Pop; Cyanide Terminus has Intruder Alert only.
 
-Add this source on the phone:
+| Source | For | Address |
+|---|---|---|
+| IZIP Repo | [jinsb](https://github.com/34306/jinsb) | `https://isaaczipperstein.com/jinsb/` |
+| IZIP Cyanide Tweaks | [Cyanide Terminus](https://github.com/kolbicz/Cyanide-terminus) | `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/repotweaks.json` |
 
-`https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/repotweaks.json`
+Add the address in the app's Sources tab, then install the tweak. The old jinsb address `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json` still works.
 
-Package:
+## Tweaks
 
-- **Intruder Alert** watches that counter and notifies you. See `docs/intruder-alert.md` for what is verified on device and what is not.
+Both jinsb tweaks are **betas**. Their names end in "(Beta)". Each is tested against a mock of SpringBoard; what the phone has and has not confirmed is listed in the doc for each tweak.
 
-## Add a tweak
+- **Intruder Alert**: alerts you (Discord, ntfy, generic webhook, alarm, flashlight, haptic, dancing keypad, location) when someone enters a wrong passcode. It reads `failedAttemptCount` from `SBFMobileKeyBag`. Webhook URLs are typed into the app, never into this repo. Docs: `docs/jinsb-intruder-alert.md` (jinsb), `docs/intruder-alert.md` (Cyanide).
+- **Camera Pop**: double click Camera Control, or hold at the screen edge and pull inward, to pop out your recent apps; open one as a PullOver-style overlay. Needs an iPhone with Camera Control. Docs: `docs/camera-pop.md`.
 
-1. Put a script in `tweaks/`.
-2. Add an entry to `repotweaks.json`. `id`, `name`, and an HTTPS `scriptURL` are required.
-3. Run `python3 scripts/validate_repo.py`.
-4. For Intruder Alert, edit `src/intruder_alert/` and run `python3 scripts/build_intruder_alert.py`. Do not edit `tweaks/intruder_alert.js` directly.
-5. Run `node test/intruder_alert.test.js`.
-6. Push `main`. Refresh the source in Cyanide, then install the package.
+Target: iPhone18,2, iOS 27.0.1. Nothing here is tested on other devices or versions.
 
-Settings rows come from comment lines in the script:
+## License
 
-```js
-// @param: switch | enabled | Enabled | true
-// @param: slider | amount | Amount | 12.0 | 0.0-30.0
-// @param: text | label | Label | hello
-// @param: color | tint | Tint | #ffffff
-// @param: number | count | Count | 4
+- Everything is MIT (`LICENSE`) except `jinsb/source/tweaks/CameraPop/`, which is GPL-3.0 (`jinsb/source/tweaks/CameraPop/LICENSE`) because it is adapted from GPL-3.0 code.
+- The built package for Camera Pop under `jinsb/packages/` contains that GPL-3.0 script.
+
+## Credits
+
+Only for code used here:
+
+- **PullOver Pro 1.1.2** by Jond_ie ([Jond-ie/jinsb-repo](https://github.com/Jond-ie/jinsb-repo)), the port of **PullOver** by c1d3r (Will Smillie): Camera Pop adapts its app hosting, overlay window, app lookup and close rules. Details in `docs/camera-pop.md`.
+- **jinsb** by 34306 ([34306/jinsb](https://github.com/34306/jinsb)): `scripts/make_jinsb_source.py` is its `tools/make_source.py`, renamed.
+
+## Build, test, publish
+
+Needs `python3` and `node`.
+
+```sh
+python3 scripts/make_jinsb_source.py jinsb/source -o jinsb   # jinsb source -> jinsb/repo.json, jinsb/packages/
+python3 scripts/build_intruder_alert.py                      # src/intruder_alert/ -> tweaks/intruder_alert.js
+node test/intruder_alert.test.js
+node test/jinsb.test.js
+node test/camerapop.test.js
+scripts/check_all.sh                                         # builds both feeds, runs all tests and validators
 ```
 
-Pipe fields are type, variable name, label, default. Cyanide injects the variable before the script runs. Types it accepts: `switch`, `slider`, `number`, `text`, `color`.
-
-Scripts can call `log`, `setTimeout`, `setInterval`, `r_class`, `r_sel`, `r_responds`, `r_msg2`, `r_msg2_main`, and `r_nsstr`. `dz_zero_system_file_page` is not available on iOS 27.
-
-Only add a SpringBoard tweak after its selectors are taken from a script that already runs on Cyanide Terminus, or after an on-device check. A bad `r_msg2` call can respring the phone. Tweaks last for the current boot.
-
-Upstream: https://github.com/kolbicz/Cyanide-terminus
-
-## jinsb source
-
-Intruder Alert is also ported to [jinsb](https://github.com/34306/jinsb). Add this address in jinsb's Sources tab:
-
-`https://isaaczipperstein.com/jinsb/`
-
-Settings, Discord card limits, what is verified and what is not, the on-device test protocol and how to read the log are in `docs/jinsb-intruder-alert.md`. The jinsb build has only been tested against a mock runtime and jinsb's loader rules so far; on-device results are not recorded yet. Webhook URLs are entered in the app only, never in this repo.
-
-Edit `jinsb/source/tweaks/IntruderAlert/`, then run `python3 scripts/make_jinsb_source.py jinsb/source -o jinsb` (the script is from jinsb) and `scripts/check_all.sh`. `scripts/publish_site.sh` does both and puts the source and its page on isaaczipperstein.com/jinsb/ (the page is written by `scripts/make_repo_page.py`). The old address `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json` keeps working. `check_all.sh` builds both feeds, runs `test/intruder_alert.test.js` and `test/jinsb.test.js`, runs `scripts/validate_repo.py` and `scripts/validate_jinsb.py` (which mirrors jinsb's `Sources.m` loader), and checks the feed's sha256. Bump `version` in `package.json` and `VERSION` in `tweak.js` together: jinsb only offers an update when the version number rises.
-
-The same source has **Camera Pop** (`izip.camera-pop`): double click Camera Control to pop out your recent apps, click to move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. Adapted from PullOver Pro by Jond_ie and PullOver by c1d3r (GPL-3.0, so `jinsb/source/tweaks/CameraPop/` is GPL-3.0); credits, install steps and what is and is not confirmed: `docs/camera-pop.md`. Test: `node test/camerapop.test.js`. **Camera Control Probe** (`izip.camera-control-probe`) only logs Camera Control events; see `jinsb/PROBE-NOTES.md`.
+- jinsb tweaks live in `jinsb/source/tweaks/<Name>/{package.json,tweak.js}`. Bump `version` in `package.json` and `VERSION` in `tweak.js` together; jinsb offers an update only when the number rises.
+- Beta convention: `name` ends in ` (Beta)`, `description` starts with `Beta. `, `author` is `IZIP (AplAddict)`. `scripts/validate_jinsb.py` checks it.
+- Do not edit `tweaks/intruder_alert.js` or `jinsb/repo.json` and `jinsb/packages/` by hand; they are build output.
+- `scripts/publish_site.sh` builds, runs `check_all.sh`, writes the page with `scripts/make_repo_page.py` and copies the source to isaaczipperstein.com/jinsb/. It writes to the site checkout (`SITE`, default `/srv/appdata/portfolio/repo`), so it only works on the host that serves the site.
+- Cyanide source: add an entry to `repotweaks.json` (`id`, `name`, HTTPS `scriptURL`), run `python3 scripts/validate_repo.py`, push `main`, refresh the source in Cyanide.

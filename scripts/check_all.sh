@@ -10,6 +10,7 @@ rmdir jinsb/icons 2>/dev/null || true
 
 node test/intruder_alert.test.js | tail -1
 node test/jinsb.test.js | tail -1
+node test/camerapop.test.js | tail -1
 
 python3 scripts/validate_repo.py
 python3 scripts/validate_jinsb.py

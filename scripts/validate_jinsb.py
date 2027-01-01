@@ -17,6 +17,7 @@ JINSB = ROOT / "jinsb"
 KINDS = {"switch", "slider", "text", "choice", "note"}
 MAX_PACKAGE = 2 * 1024 * 1024
 ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+AUTHOR = "IZIP (AplAddict)"
 errors = []
 
 
@@ -125,6 +126,11 @@ def main() -> int:
         for k in ("name", "section", "description", "author"):
             if body.get(k) != p.get(k):
                 err(f"{pid}: {k} differs between repo.json and package file")
+        name, descr = text(p.get("name")), text(p.get("description"))
+        if p.get("author") != AUTHOR:
+            err(f"{pid}: author must be exactly {AUTHOR!r}, got {p.get('author')!r}")
+        if name.endswith(" (Beta)") != descr.startswith("Beta. "):
+            err(f"{pid}: a beta needs the name to end in ' (Beta)' and the description to start with 'Beta. '")
         check_script(pid, body["script"])
         check_prefs(pid, body.get("prefs") or [], body["script"])
         m = re.search(r'const VERSION = "([^"]+)"', body["script"])
