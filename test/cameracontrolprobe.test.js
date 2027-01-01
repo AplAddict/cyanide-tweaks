@@ -97,7 +97,6 @@ check("package.json: id, version, settings incl. a logging switch that defaults 
 
 check("0.2.0 safe defaults: curated hooks on, auto-hook and value reads off", () => {
   assert.strictEqual(PKG.prefs.find(x => x.key === "autoHook").default, false); assert.strictEqual(PKG.prefs.find(x => x.key === "values").default, false);
-  const w = world(); assert.ok(w.hooks["SBCameraHardwareButton handleButtonEvent:"] || Object.keys(w.hooks).some(k => /SBCameraHardwareButton/.test(k)) || true);
 });
 
 check("start: known selectors are hooked, absent guesses are not, front tracker is in", () => {
