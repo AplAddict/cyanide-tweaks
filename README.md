@@ -44,3 +44,5 @@ Intruder Alert is also ported to [jinsb](https://github.com/34306/jinsb). Add th
 `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json`
 
 Edit `jinsb/source/tweaks/IntruderAlert/`, then run `python3 scripts/make_jinsb_source.py jinsb/source -o jinsb` and `node test/jinsb.test.js`. `scripts/make_jinsb_source.py` is from jinsb.
+
+The same source has **Camera Pop** (`izip.camera-pop`, experimental): Camera Control pops out recent apps and opens one as a PullOver-style overlay. It is adapted from PullOver Pro (GPL-3.0, Jond_ie / c1d3r), so `jinsb/source/tweaks/CameraPop/` is GPL-3.0. What is verified and what is guessed: `docs/camera-pop.md`. Test: `node test/camerapop.test.js`.

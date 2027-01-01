@@ -1,7 +1,18 @@
 {
  "name": "IZIP Tweaks",
- "description": "Intruder Alert: reacts when someone enters a wrong passcode.",
+ "description": "Intruder Alert: reacts when someone enters a wrong passcode. Camera Pop (experimental): Camera Control opens your recent apps as a PullOver-style overlay.",
  "packages": [
+  {
+   "id": "izip.camera-pop",
+   "name": "Camera Pop",
+   "version": "0.1.0",
+   "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r",
+   "description": "Experimental. Hold Camera Control and your recent apps pop out at the right edge; slide or keep holding to change the highlight, let go to open it as a PullOver-style overlay. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0. Not confirmed on a device.",
+   "section": "System",
+   "only": "bar",
+   "file": "packages/izip.camera-pop-0.1.0.json",
+   "sha256": "a6594657420a98e773d53798c8d0889d25e31dcfb3097aaa3c6f2e77fb1ace26"
+  },
   {
    "id": "izip.intruder-alert",
    "name": "Intruder Alert",
