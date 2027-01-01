@@ -25,7 +25,7 @@ It leaves Camera Control alone while Camera is in front, the phone is locked, it
 
 ## Install
 
-In jinsb: Sources, add `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json`, install **Camera Pop**. After an update, close jinsb in the app switcher, open it and tap Inject. Turn off other tweaks that use Camera Control (PullOver Pro's handle is fine).
+In jinsb: Sources, add `https://isaaczipperstein.com/jinsb/`, install **Camera Pop**. After an update, close jinsb in the app switcher, open it and tap Inject. Turn off other tweaks that use Camera Control (PullOver Pro's handle is fine).
 
 Needs an iPhone with Camera Control and a jinsb that supports your iOS (developed on an iPhone18,2, iOS 27.0.1).
 

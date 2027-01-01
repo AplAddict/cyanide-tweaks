@@ -41,10 +41,10 @@ Upstream: https://github.com/kolbicz/Cyanide-terminus
 
 Intruder Alert is also ported to [jinsb](https://github.com/34306/jinsb). Add this address in jinsb's Sources tab:
 
-`https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json`
+`https://isaaczipperstein.com/jinsb/`
 
 Settings, Discord card limits, what is verified and what is not, the on-device test protocol and how to read the log are in `docs/jinsb-intruder-alert.md`. The jinsb build has only been tested against a mock runtime and jinsb's loader rules so far; on-device results are not recorded yet. Webhook URLs are entered in the app only, never in this repo.
 
-Edit `jinsb/source/tweaks/IntruderAlert/`, then run `python3 scripts/make_jinsb_source.py jinsb/source -o jinsb` (the script is from jinsb) and `scripts/check_all.sh`. `check_all.sh` builds both feeds, runs `test/intruder_alert.test.js` and `test/jinsb.test.js`, runs `scripts/validate_repo.py` and `scripts/validate_jinsb.py` (which mirrors jinsb's `Sources.m` loader), and checks the feed's sha256. Bump `version` in `package.json` and `VERSION` in `tweak.js` together: jinsb only offers an update when the version number rises.
+Edit `jinsb/source/tweaks/IntruderAlert/`, then run `python3 scripts/make_jinsb_source.py jinsb/source -o jinsb` (the script is from jinsb) and `scripts/check_all.sh`. `scripts/publish_site.sh` does both and puts the source and its page on isaaczipperstein.com/jinsb/ (the page is written by `scripts/make_repo_page.py`). The old address `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json` keeps working. `check_all.sh` builds both feeds, runs `test/intruder_alert.test.js` and `test/jinsb.test.js`, runs `scripts/validate_repo.py` and `scripts/validate_jinsb.py` (which mirrors jinsb's `Sources.m` loader), and checks the feed's sha256. Bump `version` in `package.json` and `VERSION` in `tweak.js` together: jinsb only offers an update when the version number rises.
 
 The same source has **Camera Pop** (`izip.camera-pop`): double click Camera Control to pop out your recent apps, click to move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. Adapted from PullOver Pro by Jond_ie and PullOver by c1d3r (GPL-3.0, so `jinsb/source/tweaks/CameraPop/` is GPL-3.0); credits, install steps and what is and is not confirmed: `docs/camera-pop.md`. Test: `node test/camerapop.test.js`. **Camera Control Probe** (`izip.camera-control-probe`) only logs Camera Control events; see `jinsb/PROBE-NOTES.md`.

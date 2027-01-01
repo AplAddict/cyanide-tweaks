@@ -5,7 +5,7 @@ It polls `SBFMobileKeyBag.state.failedAttemptCount` once a second and reacts to 
 passcode. Source: `jinsb/source/tweaks/IntruderAlert/`. Published feed: `jinsb/repo.json` and
 `jinsb/packages/`.
 
-Add `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json` in jinsb's
+Add `https://isaaczipperstein.com/jinsb/` in jinsb's
 Sources tab, open **Intruder Alert**, install, then open its settings.
 
 ## Settings
