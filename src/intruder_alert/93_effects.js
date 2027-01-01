@@ -35,39 +35,13 @@ IA.effects.register({
     stop: function () {}
 });
 
-var torchState = { dev: 0, on: false };
-function torchSet(dev, mode) {
-    var locked = IA.util.num(IA.util.msgMain(dev, "lockForConfiguration:", 0));
-    if (!locked) return false;
-    IA.util.msgMain(dev, "setTorchMode:", mode);
-    IA.util.msgMain(dev, "unlockForConfiguration");
-    torchState.on = mode === 1;
-    return true;
-}
-
+// No JS torch action until both changing it and turning it off can be
+// verified. The 0.3.0 implementation could leave the torch on if a delayed
+// configuration lock failed or the script was reapplied during callbacks.
 IA.effects.register({
-    id: "torch", label: "Flashlight blink", maxSeconds: 10,
-    run: function (ev, cfg) {
-        var cls = IA.util.cls("AVCaptureDevice");
-        if (!IA.util.isPtr(cls)) return { ok: false, detail: "AVCaptureDevice missing" };
-        var dev = IA.util.msgMain(cls, "defaultDeviceWithMediaType:", IA.util.ns("vide"));
-        if (!IA.util.isPtr(dev)) return { ok: false, detail: "no camera device" };
-        var missing = probe(dev, ["hasTorch", "lockForConfiguration:", "setTorchMode:", "unlockForConfiguration"]);
-        if (missing.length) return { ok: false, detail: "camera device lacks " + missing.join(", ") };
-        if (!IA.util.num(IA.util.msgMain(dev, "hasTorch"))) return { ok: false, detail: "device reports no torch" };
-        var secs = Math.max(1, Math.min(cfg.seconds || 3, 10));
-        if (!torchSet(dev, 1)) return { ok: false, detail: "could not lock the camera device for configuration" };
-        torchState.dev = dev;
-        var steps = secs * 2;
-        for (var i = 1; i <= steps; i++) {
-            (function (n) {
-                setTimeout(function () { torchSet(dev, (n % 2 === 0 && n < steps) ? 1 : 0); }, n * 500);
-            })(i);
-        }
-        // last step (n == steps) always writes 0, so the torch is never left on.
-        return { ok: true, detail: "torch on, blinking for " + secs + "s" };
-    },
-    stop: function () { if (torchState.dev && torchState.on) torchSet(torchState.dev, 0); }
+    id: "torch", label: "Flashlight blink", maxSeconds: 0,
+    run: function () { return { ok: false, detail: "JS torch disabled: off/cleanup cannot be guaranteed" }; },
+    stop: function () {}
 });
 
 var alarmState = { player: 0, timer: null };
@@ -101,30 +75,16 @@ IA.effects.register({
         if (!IA.util.isPtr(player)) return { ok: false, detail: "AVAudioPlayer could not open " + path };
         var missing = probe(player, ["prepareToPlay", "setNumberOfLoops:", "play", "stop"]);
         if (missing.length) return { ok: false, detail: "player lacks " + missing.join(", ") };
-        // Playback category plays through the silent switch. Failure here is reported, not fatal.
-        var sessionNote = "session not set";
-        var sess = IA.util.clsMsg("AVAudioSession", "sharedInstance");
-        if (IA.util.isPtr(sess) && IA.util.responds(sess, "setCategory:error:")) {
-            IA.util.msgMain(sess, "setCategory:error:", IA.util.ns("AVAudioSessionCategoryPlayback"), 0);
-            IA.util.msgMain(sess, "setActive:error:", 1, 0);
-            sessionNote = "playback session";
-        }
-        // r_msg2 cannot pass a float, so setVolume: is out of reach; step the hardware volume instead.
-        var volNote = "volume unchanged";
-        if (cfg.maxVolume) {
-            var vc = IA.util.clsMsg("SBVolumeControl", "sharedInstance");
-            if (IA.util.isPtr(vc) && IA.util.responds(vc, "increaseVolume")) {
-                for (var v = 0; v < 16; v++) IA.util.msgMain(vc, "increaseVolume");
-                volNote = "volume stepped up 16x";
-            } else volNote = "volume unchanged (no SBVolumeControl.increaseVolume)";
-        }
+        // Do not alter SpringBoard's global audio session or device volume.
+        // AVAudioPlayer may be silent under the silent switch; phone proof required.
+        var audioNote = "system audio session/volume unchanged";
         IA.util.msgMain(player, "setNumberOfLoops:", 1000);
         IA.util.msgMain(player, "prepareToPlay");
         if (!IA.util.num(IA.util.msgMain(player, "play"))) { IA.util.msgMain(player, "release"); return { ok: false, detail: "play returned NO for " + path }; }
         alarmState.player = player;
         var secs = Math.max(1, Math.min(cfg.seconds || 10, 60));
         setTimeout(alarmStop, secs * 1000);
-        return { ok: true, detail: "playing " + path + " for " + secs + "s; " + sessionNote + "; " + volNote };
+        return { ok: true, detail: "playing " + path + " for " + secs + "s; " + audioNote };
     },
     stop: function () { alarmStop(); }
 });

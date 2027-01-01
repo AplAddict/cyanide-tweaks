@@ -223,39 +223,14 @@ check("haptic refuses a generator that lacks a selector", () => {
     assert.ok(r.detail.includes("notificationOccurred:"), r.detail);
 });
 
-check("torch fails honestly when the camera cannot be locked or has no torch", () => {
-    let ctx = boot({ iaTorch: true, __install: () => installTorch({ noTorch: true }) });
-    assert.ok(/no torch/.test(ctx.IA.effects.get("torch").run({}, {}, {}).detail));
-    ctx = boot({ iaTorch: true, __install: () => installTorch({ lockFails: true }) });
-    const r = ctx.IA.effects.get("torch").run({}, {}, {});
-    assert.strictEqual(r.ok, false);
-    assert.ok(/lock/.test(r.detail), r.detail);
-    ctx = boot({ iaTorch: true, __install: () => installTorch({ responds: ["hasTorch"] }) });
-    assert.ok(/lacks/.test(ctx.IA.effects.get("torch").run({}, {}, {}).detail));
-});
-
-check("torch blinks for a capped time and ends off", () => {
+check("torch is fail closed and never touches camera hardware", () => {
     const ctx = boot({ iaTorch: true, __install: installTorch });
-    const r = ctx.IA.effects.get("torch").run({}, { seconds: 9999 }, {});
-    assert.strictEqual(r.ok, true, r.detail);
-    assert.ok(/10s/.test(r.detail), r.detail);
-    // time-capped: 20 scheduled steps, none later than 10 s
-    const t = global.calls.filter(c => c.timeout).map(c => c.timeout);
-    assert.strictEqual(t.length, 20);
-    assert.ok(Math.max(...t) <= 10000, String(Math.max(...t)));
+    const before = global.calls.length;
+    const result = ctx.IA.effects.get("torch").run({}, {}, {});
+    assert.strictEqual(result.ok, false);
+    assert.ok(result.detail.includes("cleanup cannot be guaranteed"));
+    assert.ok(!global.calls.slice(before).some(c => c.sel === "setTorchMode:"));
 });
-
-check("torch is never left on: last scheduled step writes mode 0", () => {
-    const ctx = boot({ iaTorch: true, __install: installTorch });
-    // capture scheduled callbacks so the sequence can be replayed
-    const fns = []; global.setTimeout = (fn, ms) => { fns.push({ fn, ms }); return {}; };
-    ctx.IA.effects.get("torch").run({}, { seconds: 2 }, {});
-    fns.sort((a, b) => a.ms - b.ms).forEach(f => f.fn());
-    const modes = global.calls.filter(c => c.sel === "setTorchMode:").map(c => c.args[0]);
-    assert.strictEqual(modes[0], 1);
-    assert.strictEqual(modes[modes.length - 1], "0x0" === modes[modes.length - 1] ? "0x0" : 0);
-});
-
 
 function installAlarm(opts) {
     opts = opts || {};
@@ -290,9 +265,9 @@ check("alarm prefers the user's file, plays it, and is time-capped", () => {
     const r = run("alarm", ctx, { file: "/var/mobile/mine.m4a", seconds: 9999, maxVolume: true });
     assert.strictEqual(r.ok, true, r.detail);
     assert.ok(r.detail.includes("/var/mobile/mine.m4a") && /60s/.test(r.detail), r.detail);
-    assert.ok(/stepped up 16x/.test(r.detail), r.detail);
+    assert.ok(/system audio session\/volume unchanged/.test(r.detail), r.detail);
     const c = global.calls.slice(before);
-    assert.strictEqual(c.filter(k => k.sel === "increaseVolume").length, 16);
+    assert.strictEqual(c.filter(k => k.sel === "increaseVolume").length, 0);
     assert.ok(c.some(k => k.sel === "play"));
     assert.ok(c.filter(k => k.timeout !== undefined).every(k => k.timeout <= 60000));
 });
@@ -308,10 +283,13 @@ check("alarm does not claim success when play fails, and does not stack", () => 
     assert.ok(/already playing/.test(run("alarm", ctx).detail));
 });
 
-check("alarm reports when volume cannot be raised", () => {
-    const ctx = boot({ iaAlarm: true, __install: () => installAlarm({}) });
-    const r = run("alarm", ctx, { maxVolume: true });
-    assert.ok(/volume unchanged/.test(r.detail), r.detail);
+check("alarm leaves SpringBoard audio session and device volume alone", () => {
+    const ctx = boot({ iaAlarm: true, __install: () => installAlarm({ volume: true }) });
+    const before = global.calls.length;
+    const r = run("alarm", ctx);
+    assert.strictEqual(r.ok, true);
+    assert.ok(/system audio session\/volume unchanged/.test(r.detail), r.detail);
+    assert.ok(!global.calls.slice(before).some(c => ["increaseVolume", "setCategory:error:", "setActive:error:"].includes(c.sel)));
 });
 
 function bootTick(globals) {
@@ -381,7 +359,7 @@ check("settings injected as lexical globals (let/const) are still read", () => {
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("effects on: haptic, torch"), logs);
     assert.ok(global.calls.some(c => c.timer && c.timer.ms === 500), logs);
-    assert.ok(/settings read 3\/38/.test(logs), logs);
+    assert.ok(/settings read 3\/36/.test(logs), logs);
 });
 
 check("log lists raw switch values without exposing text settings", () => {
