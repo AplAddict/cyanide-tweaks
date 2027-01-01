@@ -1,55 +1,44 @@
-# Camera Pop (jinsb tweak `izip.camera-pop` 0.3.0)
+# Camera Pop (jinsb tweak `izip.camera-pop` 0.4.0)
 
-Camera Control replaces PullOver's always-visible handle. Nothing is on screen until the menu opens.
+Control a PullOver-style second app with **Camera Control**. Nothing is on screen until you call it.
 
-**Clicks (default; setting `Controls`)**
-1. Double click Camera Control: the apps (recent or favorites) pop out at the right edge.
-2. Single click: the highlight moves one app on (wraps around). It moves when the click is let go, so there is no waiting.
-3. Hold a click (0.5 s, setting): the highlighted app opens as a PullOver-style overlay, while you are still holding.
-4. Double click again: the menu closes and nothing opens. (Setting `double click with the menu open`: `Open the highlighted app` opens the one that was highlighted before the pair.)
-5. The menu also closes by itself after 10 s without a click (setting), on a tap on the dimmed area, on lock, Control Center and Cover Sheet.
-6. One click with no menu: Camera opens as before (setting: Open Camera / Nothing), after waiting 0.45 s for a possible second click. With the overlay open, a single click closes it.
+## Use
 
-`Double click` mode (0.2.0): keep the second click held, slide or wait, let go to open. `Hold` mode (0.1.0): hold one click. Slide reading is only used in those two modes and did not work on the phone in 0.2.0.
+1. **Double click** Camera Control: your recent apps (or favorites) pop out at the right edge. The app in front is left out.
+2. **Single click**: the highlight moves one app on (it wraps around).
+3. **Hold** a click for half a second: the highlighted app opens over the one you are in, leaving 50 pt of it visible.
+4. **Double click** again: the menu closes and nothing opens.
+5. One click with no menu open opens Camera as usual, after a short wait (0.45 s) for a possible second click. With an app open over another, a single click closes it.
+6. The menu closes by itself after 10 s without a click, on a tap on the dimmed area, and on lock, Control Center or Cover Sheet.
 
-## What a phone showed (Camera Control Probe 0.3.0, iPhone18,2, iOS 27.0.1)
+Settings: apps shown (recent or favorites, how many, favorites by name), double click time, hold time, what a double click does with the menu open (`Close the menu` or `Open the highlighted app`), what a single click does (`Open Camera` or `Nothing`), haptic tick when the highlight moves, close when going Home.
 
-- SpringBoard's Camera Control recognizer is `SBCaptureHardwareButtonFullPressRecognizer`. Its action is called for full clicks only. Light presses and slides without a click produced no SpringBoard event while Camera was in front (a 23 s gap in the log); Camera handles them. This tweak therefore cannot use a light press or a slide without a click. (The log does not record what the tester did in the gap; the conclusion rests on there being no events.)
-- While the button is clicked, UIKit calls `_dynamicButtonsChanged:withEvent:` about every 50 ms with `_UIDynamicButton` objects: `_position` = `[NaN, y]` (y was -0.19 to 0.09 in three clicks and moved 0.05 to 0.079 during one), `_normalizedForce` about 0.15 to 0.3, `_isTouching`, `_phase`. `_positionDelta` was always `[0,0]`. This tweak reads `_position` y.
-- Not yet seen: the range of y for a real slide, its direction, and whether a finger sliding along a held button moves y across the whole length. The settings `Slide distance per app` (0.12) and `Reverse the slide direction` are the knobs; the log lines `finger y = ...` and `finger y range ...` give the numbers.
-- Haptics: a standard impact feedback on every change of highlight. No native Camera Control haptic call was found (`SBHardwareButtonService setHapticType:buttonKind:` exists, but nothing shows how to call it for this button), and it is not verified that the impact feedback works from SpringBoard.
+It leaves Camera Control alone while Camera is in front, the phone is locked, it is sideways, or a call is coming in.
 
-Everything else below is a reading of source from 0.1.0; only the Camera Control recognizer behavior above was checked on a device.
+## Install
 
-## Source and license
+In jinsb: Sources, add `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json`, install **Camera Pop**. After an update, close jinsb in the app switcher, open it and tap Inject. Turn off other tweaks that use Camera Control (PullOver Pro's handle is fine).
 
-Adapted from PullOver Pro 1.1.2 by Jond_ie (https://github.com/Jond-ie/jinsb-repo), which is PullOver by c1d3r (Will Smillie). That repo is GPL-3.0, so `jinsb/source/tweaks/CameraPop/` is GPL-3.0 too (`LICENSE` sits beside `tweak.js`); the rest of this repo stays MIT.
+Needs an iPhone with Camera Control and a jinsb that supports your iOS (developed on an iPhone18,2, iOS 27.0.1).
 
-Reused from PullOver Pro with changes: app hosting (scene foreground, presenter, presentation view, keyboard lock and scaling), the overlay window and slide-in panel, recent/favorite lookup, the close rules (lock, rotation, Control Center, Cover Sheet, going home, app exit), and the trick of using `SBCaptureHardwareButton` + `_captureButtonGestureRecognizerAction:` as the target of our own recognizer (the tap on the dimmed area). Dropped: the handle, its drag and nub, QuickSwitch drag-to-open, the drop box picture, left-handed mode. New: the Camera Control state machine, the popup, the self-test, the diagnostics.
+## What is confirmed, what is not
 
-## Verified from source (reference scripts and jinsb, not on a device)
+Confirmed on the phone (0.2.0): the popup appears, an app opens as the overlay, and a double click is seen as two presses.
 
-- `SBCaptureHardwareButton` has `_captureButtonGestureRecognizerAction:`; PullOver Pro hooks it, passes recognizers of other names to the original, and says iOS's own Camera Control passes through it (pulloverpro-1.1.2.js lines 553-561).
-- `UIApplication.sharedApplication().captureHardwareButton` exists, has ivar `_clickCountToActivateApp`, and has `_handleButtonDownAtTimestamp:isAccessibilityEvent:` and `_handleButtonUpAtTimestamp:forDownTimestamp:isAccessibilityEvent:` (triggrlite-1.0.6.js `pressCameraControl`). Camera Pop only observes these two and logs; it never changes them.
-- Gesture recognizer states 1 began, 2 changed, 3 ended, 4 cancelled (Triggr Lite, for the volume buttons; PullOver Pro, for its own recognizers).
-- Triggr Lite's pattern: decide at state 1 whether a press is ours and keep the decision to state 3/4; Camera Pop does the same. Triggr also leaves presses alone while Camera is in front or a call is ringing; so does Camera Pop.
-- jinsb: hooking a missing class or selector logs and returns `false`; a void hook that does not call `orig` skips the original; a selector sent with the wrong number of arguments fails (`Script.m`, `resident.js`).
-- PullOver Pro's hosting calls (FBSceneManager, `uiPresentationManager`, `SBKeyboardFocusTarget`, `launchApplicationWithIdentifier:suspended:`, `recentAppLayouts`) are copied as they are there.
+Not yet confirmed: the click-driven menu of 0.3.0 and 0.4.0, and the haptic tick.
 
-## Guessed (each is logged on the first run so it can be replaced by what was seen)
+**Slide and light press are not available.** A phone log (Camera Control Probe 0.3.0) showed SpringBoard's Camera Control recognizer (`SBCaptureHardwareButtonFullPressRecognizer`) reports full clicks only; light presses and slides reach the Camera app and not SpringBoard. The position read during a held click (`_position` y) did not give a usable slide on the phone. An attempt to watch the events from inside Camera failed too: jinsb refuses apps that come with iOS ("Apps that come with iOS are not supported"). That is why the menu runs on clicks.
 
-- That a real Camera Control press calls `_captureButtonGestureRecognizerAction:` with state 1 at the start and 3 at the end, and that nothing else launches Camera. If Camera still opens on a press, the launch goes through the button down/up path; the log lines `button down` / `button up` with `our press: true` show it.
-- That a hold exists as "state 1 without state 3 yet". If the recognizer is discrete (state 3 only), the log says `saw state 3 without state 1` and the tweak leaves Camera Control to iOS.
-- How a slide is reported. Camera Pop reads `translationInView:` (nil view), else `locationInView:`, whichever the recognizer answers to, and logs the values. Units (points, 0-1, or other), axis (assumed the long edge, y in portrait) and direction (assumed: positive y moves down the list) are unknown. `Slide distance per app` (default 30) and `Reverse the slide direction` are the knobs.
-- Camera Control's height on the screen (`popY`, default 0.66 of the height from the top).
-- `_accessibilityFrontMostApplication` for the front app at start. If it is missing, Camera Control is left to iOS until the first app change.
-- Portrait only: in landscape the tweak leaves Camera Control alone and closes anything open.
-- That the keyboard and hosting code of PullOver Pro behaves the same when opened without its handle.
+Native Camera Control haptics: no call was found (`SBHardwareButtonService setHapticType:buttonKind:` exists, but nothing shows how to use it for this button). The tick is a standard impact feedback and is also unconfirmed.
 
-## What the first run logs (jinsb log, prefix `[CameraPop]`)
+## Credits and license
 
-`ready`, then the methods of `SBCaptureHardwareButton` and the ivars of the button that look related to slide, press, touch or recognizer, then up to 60 lines for the first recognizer calls (state, name, description, answers to `numberOfTouches`, `translationInView:`, `locationInView:`, `velocityInView:`), the source the slide is read from, the first 40 button down/up calls, and `Camera Control left to iOS: <reason>` once per reason.
+- **PullOver Pro 1.1.2** by **Jond_ie** ([Jond-ie/jinsb-repo](https://github.com/Jond-ie/jinsb-repo)), itself the iOS 15 to 27 port of **PullOver** by **c1d3r (Will Smillie)**. Camera Pop is adapted from it: the app hosting (scene, presenter, keyboard lock and scaling), the overlay window and slide-in panel, the recent/favorite app lookup, the close rules, and using `SBCaptureHardwareButton` with `_captureButtonGestureRecognizerAction:` as the target of our own recognizer.
+- **Triggr Lite 1.0.6** by **Jond_ie**: the way a press is decided at its start and followed to its end, and left to iOS during a call or in Camera.
+- **jinsb** by **34306** ([34306/jinsb](https://github.com/34306/jinsb)): the runtime the script runs on. `scripts/make_jinsb_source.py` is from jinsb.
+- PullOver Pro and PullOver are **GPL-3.0**, so `jinsb/source/tweaks/CameraPop/` is GPL-3.0 (`LICENSE` sits beside `tweak.js`). The rest of this repository stays MIT.
+- Camera Pop changes: the Camera Control click menu, the popup and its haptic tick, and removal of the handle, QuickSwitch drag and left-handed mode.
 
 ## Tests
 
-`node test/camerapop.test.js` runs the tweak against a fake SpringBoard. It checks logic only: pass-through, popup contents, stepping, slide mapping, open/close, self-test.
+`node test/camerapop.test.js` runs the script against a fake SpringBoard. It checks the logic only (click timing, menu, pass-through, closing). It does not prove what the phone does.

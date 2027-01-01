@@ -1,15 +1,15 @@
 {
   "id": "izip.camera-pop",
   "name": "Camera Pop",
-  "version": "0.3.0",
-  "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r",
+  "version": "0.4.0",
+  "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r (Will Smillie); press handling after Triggr Lite by Jond_ie. GPL-3.0",
   "section": "System",
   "only": "bar",
-  "description": "Experimental. Hold Camera Control and your recent apps pop out at the right edge; slide or keep holding to change the highlight, let go to open it as a PullOver-style overlay. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0. Not confirmed on a device.",
+  "description": "Experimental. Double click Camera Control and your recent apps pop out at the right edge; single clicks move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0.",
   "prefs": [
     {
       "kind": "note",
-      "title": "Clicks (default): double click Camera Control and the apps pop out. Single clicks move the highlight on, one app at a time. Hold a click to open the highlighted app over the one you are in. Double click again to close the menu. One click alone opens Camera as usual, after a short wait. 'Double click' mode: keep the second click held and slide (or wait) and let go to open the app. 'Hold' mode: hold a click. Light presses and slides without a click are not seen by SpringBoard."
+      "title": "Double click Camera Control: the apps pop out. Single clicks move the highlight on, one app at a time. Hold a click to open the highlighted app over the one you are in. Double click again to close the menu. One click alone opens Camera as usual, after a short wait."
     },
     {
       "key": "source",
@@ -37,45 +37,6 @@
       "default": "Messages, Safari"
     },
     {
-      "key": "trigger",
-      "title": "Controls",
-      "kind": "choice",
-      "default": "Clicks",
-      "options": [
-        "Clicks",
-        "Double click",
-        "Hold"
-      ]
-    },
-    {
-      "key": "menuDouble",
-      "title": "Clicks mode: double click with the menu open",
-      "kind": "choice",
-      "default": "Close the menu",
-      "options": [
-        "Close the menu",
-        "Open the highlighted app"
-      ]
-    },
-    {
-      "key": "openHold",
-      "title": "Clicks mode: hold time to open the highlighted app (seconds)",
-      "kind": "slider",
-      "default": 0.5,
-      "min": 0.3,
-      "max": 1.2,
-      "step": 0.05
-    },
-    {
-      "key": "menuSeconds",
-      "title": "Clicks mode: the menu closes by itself after (seconds)",
-      "kind": "slider",
-      "default": 10,
-      "min": 3,
-      "max": 30,
-      "step": 1
-    },
-    {
       "key": "doubleTime",
       "title": "Double click time: how long a second click may take (seconds)",
       "kind": "slider",
@@ -85,13 +46,23 @@
       "step": 0.05
     },
     {
-      "key": "holdDelay",
-      "title": "Hold time before the apps pop out (seconds, Hold mode only)",
+      "key": "openHold",
+      "title": "Hold time to open the highlighted app (seconds)",
       "kind": "slider",
-      "default": 0.3,
-      "min": 0.15,
-      "max": 0.8,
+      "default": 0.5,
+      "min": 0.3,
+      "max": 1.2,
       "step": 0.05
+    },
+    {
+      "key": "menuDouble",
+      "title": "Double click with the menu open",
+      "kind": "choice",
+      "default": "Close the menu",
+      "options": [
+        "Close the menu",
+        "Open the highlighted app"
+      ]
     },
     {
       "key": "shortPress",
@@ -104,42 +75,6 @@
       ]
     },
     {
-      "key": "autoCycle",
-      "title": "Step through the apps while held (when no slide is seen)",
-      "kind": "switch",
-      "default": true
-    },
-    {
-      "key": "stepSeconds",
-      "title": "Seconds per app while stepping",
-      "kind": "slider",
-      "default": 0.9,
-      "min": 0.3,
-      "max": 1.5,
-      "step": 0.1
-    },
-    {
-      "key": "slideStepY",
-      "title": "Slide distance per app (finger position units; the log shows them)",
-      "kind": "text",
-      "default": "0.12"
-    },
-    {
-      "key": "reverseSlide",
-      "title": "Reverse the slide direction",
-      "kind": "switch",
-      "default": false
-    },
-    {
-      "key": "popY",
-      "title": "Popup height on the screen (0 top, 1 bottom)",
-      "kind": "slider",
-      "default": 0.66,
-      "min": 0.3,
-      "max": 0.9,
-      "step": 0.02
-    },
-    {
       "key": "haptics",
       "title": "Haptics",
       "kind": "switch",
@@ -148,28 +83,6 @@
     {
       "key": "closeOnHome",
       "title": "Close when going home or to the App Switcher",
-      "kind": "switch",
-      "default": true
-    },
-    {
-      "kind": "note",
-      "title": "Testing: these two help find out what works. Camera Control itself has not been checked on a device."
-    },
-    {
-      "key": "selfTest",
-      "title": "Self-test: show the popup and open the second app now (no Camera Control needed)",
-      "kind": "switch",
-      "default": false
-    },
-    {
-      "key": "logOnly",
-      "title": "Only log Camera Control, change nothing",
-      "kind": "switch",
-      "default": false
-    },
-    {
-      "key": "diagnostics",
-      "title": "Log the first Camera Control presses in detail",
       "kind": "switch",
       "default": true
     }
