@@ -223,13 +223,64 @@ check("haptic refuses a generator that lacks a selector", () => {
     assert.ok(r.detail.includes("notificationOccurred:"), r.detail);
 });
 
-check("torch is fail closed and never touches camera hardware", () => {
-    const ctx = boot({ iaTorch: true, __install: installTorch });
+// Stateful fake camera: torchMode follows setTorchMode: only while configuration is locked.
+function fakeTorch(opts) {
+    opts = opts || {};
+    const st = { mode: 0, locked: false, lockFails: !!opts.lockFails, stuckOn: !!opts.stuckOn, history: [] };
+    const put = global.__heap.put;
+    const dev = put({ kind: "Cam", responds: ["hasTorch", "lockForConfiguration:", "setTorchMode:", "unlockForConfiguration", "torchMode"], handlers: {
+        "hasTorch": () => "0x1",
+        "lockForConfiguration:": () => { if (st.lockFails) return "0x0"; st.locked = true; return "0x1"; },
+        "setTorchMode:": (m) => { const v = parseInt(m); if (st.locked && !(st.stuckOn && v === 0)) st.mode = v; st.history.push(v); return 0; },
+        "unlockForConfiguration": () => { st.locked = false; return 0; },
+        "torchMode": () => "0x" + st.mode.toString(16) } });
+    global.__classes.AVCaptureDevice = { __ptr: put({ cls: "AVCaptureDevice", responds: ["defaultDeviceWithMediaType:"], handlers: { "defaultDeviceWithMediaType:": () => dev } }) };
+    return st;
+}
+function runTimeouts(from) { global.calls.slice(from).filter(c => c.timeout !== undefined).sort((a, b) => a.timeout - b.timeout).forEach(c => c.fn()); }
+
+check("torch turns on only when read-back confirms, and ends off", () => {
+    let st; const ctx = boot({ iaTorch: true, __install: () => { st = fakeTorch(); } });
     const before = global.calls.length;
-    const result = ctx.IA.effects.get("torch").run({}, {}, {});
-    assert.strictEqual(result.ok, false);
-    assert.ok(result.detail.includes("cleanup cannot be guaranteed"));
-    assert.ok(!global.calls.slice(before).some(c => c.sel === "setTorchMode:"));
+    const r = ctx.IA.effects.get("torch").run({}, { seconds: 2 }, {});
+    assert.strictEqual(r.ok, true, r.detail);
+    assert.strictEqual(st.mode, 1);
+    runTimeouts(before);
+    assert.strictEqual(st.mode, 0, "torch left on: " + st.history.join(","));
+});
+
+check("torch fails honestly when the camera will not lock or turn on", () => {
+    let st; let ctx = boot({ iaTorch: true, __install: () => { st = fakeTorch({ lockFails: true }); } });
+    let r = ctx.IA.effects.get("torch").run({}, {}, {});
+    assert.strictEqual(r.ok, false); assert.ok(/read-back mismatch/.test(r.detail), r.detail);
+    assert.strictEqual(st.mode, 0);
+});
+
+check("a newer torch run or stop() cancels stale callbacks and leaves it off", () => {
+    let st; const ctx = boot({ iaTorch: true, __install: () => { st = fakeTorch(); } });
+    const t0 = global.calls.length;
+    ctx.IA.effects.get("torch").run({}, { seconds: 5 }, {});
+    const t1 = global.calls.length;
+    ctx.IA.effects.get("torch").stop();
+    assert.strictEqual(st.mode, 0);
+    runTimeouts(t0);                       // old callbacks fire after stop(): must not relight
+    assert.strictEqual(st.mode, 0, st.history.join(","));
+    assert.ok(t1 > t0);
+});
+
+check("torch cleanup is retried and a stuck light is reported", () => {
+    let st; const ctx = boot({ iaTorch: true, __install: () => { st = fakeTorch({ stuckOn: true }); } });
+    ctx.IA.effects.get("torch").run({}, {}, {});
+    ctx.IA.effects.get("torch").stop();
+    const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
+    assert.ok(logs.includes("could not confirm the light is off"), logs);
+});
+
+check("disarming stops running effects", () => {
+    let st; const ctx = boot({ iaTorch: true, __install: () => { st = fakeTorch(); } });
+    ctx.IA.effects.get("torch").run({}, {}, {});
+    ctx.IA.engine.stop();
+    assert.strictEqual(st.mode, 0);
 });
 
 function installAlarm(opts) {
@@ -411,7 +462,7 @@ check("settings injected as lexical globals (let/const) are still read", () => {
     const logs = global.calls.filter(c => c.log).map(c => c.log).join("\n");
     assert.ok(logs.includes("effects on: haptic, torch"), logs);
     assert.ok(global.calls.some(c => c.timer && c.timer.ms === 500), logs);
-    assert.ok(/settings read 3\/36/.test(logs), logs);
+    assert.ok(/settings read 3\/37/.test(logs), logs);
 });
 
 check("log lists raw switch values without exposing text settings", () => {

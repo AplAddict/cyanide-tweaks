@@ -29,7 +29,7 @@ global.r_msg2_main = global.r_msg2;
 global.log = (m) => calls.push({ log: String(m) });
 global.setInterval = (fn, ms) => { const t = { fn, ms }; calls.push({ timer: t }); return t; };
 global.clearInterval = () => calls.push({ cleared: true });
-global.setTimeout = (fn, ms) => { calls.push({ timeout: ms }); return { fn }; };
+global.setTimeout = (fn, ms) => { calls.push({ timeout: ms, fn }); return { fn }; };
 
 // NSString / NSArray behaviour for objects we create.
 function nsStringBehaviour(text) {

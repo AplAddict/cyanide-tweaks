@@ -35,13 +35,54 @@ IA.effects.register({
     stop: function () {}
 });
 
-// No JS torch action until both changing it and turning it off can be
-// verified. The 0.3.0 implementation could leave the torch on if a delayed
-// configuration lock failed or the script was reapplied during callbacks.
+// Flashlight. Every mode change is read back from the device (torchMode), the blink is
+// driven by one generation counter so an older run can never relight after a newer run or
+// stop(), and the last step is repeated three times to make "off" stick.
+var torchState = { dev: 0, gen: 0 };
+function torchSet(dev, mode) {
+    if (!IA.util.num(IA.util.msgMain(dev, "lockForConfiguration:", 0))) return false;
+    IA.util.msgMain(dev, "setTorchMode:", mode);
+    var now = IA.util.num(IA.util.msgMain(dev, "torchMode"));
+    IA.util.msgMain(dev, "unlockForConfiguration");
+    return now === mode;
+}
+function torchOff() {
+    torchState.gen++;
+    if (!torchState.dev) return true;
+    for (var i = 0; i < 3; i++) if (torchSet(torchState.dev, 0)) return true;
+    IA.util.say("torch: could not confirm the light is off");
+    return false;
+}
+
 IA.effects.register({
-    id: "torch", label: "Flashlight blink", maxSeconds: 0,
-    run: function () { return { ok: false, detail: "JS torch disabled: off/cleanup cannot be guaranteed" }; },
-    stop: function () {}
+    id: "torch", label: "Flashlight blink", maxSeconds: 10,
+    run: function (ev, cfg) {
+        var cls = IA.util.cls("AVCaptureDevice");
+        if (!IA.util.isPtr(cls)) return { ok: false, detail: "AVCaptureDevice missing" };
+        var dev = IA.util.msgMain(cls, "defaultDeviceWithMediaType:", IA.util.ns("vide"));
+        if (!IA.util.isPtr(dev)) return { ok: false, detail: "no camera device" };
+        var missing = probe(dev, ["hasTorch", "lockForConfiguration:", "setTorchMode:", "unlockForConfiguration", "torchMode"]);
+        if (missing.length) return { ok: false, detail: "camera device lacks " + missing.join(", ") };
+        if (!IA.util.num(IA.util.msgMain(dev, "hasTorch"))) return { ok: false, detail: "device reports no torch" };
+        var secs = Math.max(1, Math.min(cfg.seconds || 3, 10));
+        torchState.dev = dev;
+        var gen = ++torchState.gen;
+        if (!torchSet(dev, 1)) { torchOff(); return { ok: false, detail: "could not turn the torch on (read-back mismatch)" }; }
+        var steps = secs * 2;
+        for (var i = 1; i <= steps; i++) {
+            (function (n) {
+                setTimeout(function () {
+                    if (torchState.gen !== gen) return;               // superseded or stopped
+                    var last = n >= steps;
+                    var want = (!last && n % 2 === 0) ? 1 : 0;
+                    if (!torchSet(dev, want) && want === 0) torchSet(dev, 0);
+                    if (last) { setTimeout(function () { if (torchState.gen === gen) torchOff(); }, 700); }
+                }, n * 500);
+            })(i);
+        }
+        return { ok: true, detail: "torch confirmed on (read back), blinking for " + secs + "s" };
+    },
+    stop: function () { torchOff(); }
 });
 
 var alarmState = { player: 0, timer: null };

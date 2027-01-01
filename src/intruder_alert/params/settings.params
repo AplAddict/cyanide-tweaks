@@ -9,6 +9,7 @@
 // @param: slider | iaReactAfter | 🚨 React at | 1 | 1-10
 // @param: switch | iaHaptic | 🚨 Haptic buzz | false
 // @param: switch | iaTorch | 🚨 Flashlight blink | false
+// @param: slider | iaTorchSeconds | 🚨 Blink secs | 3 | 1-10
 // @param: switch | iaAlarm | 🚨 Loud alarm | false
 // @param: slider | iaAlarmAfter | 🚨 Alarm at | 3 | 1-10
 // @param: slider | iaAlarmSeconds | 🚨 Alarm sec | 10 | 1-60

@@ -89,6 +89,7 @@ IA.engine.start = function () {
 
 IA.engine.stop = function () {
     IA.engine.armed = false;
+    for (var s = 0; s < IA.effects.list.length; s++) { try { if (IA.effects.list[s].stop) IA.effects.list[s].stop(); } catch (_) {} }
     if (IA.engine.timer) { clearInterval(IA.engine.timer); IA.engine.timer = null; }
     IA.util.say("stopped.");
 };

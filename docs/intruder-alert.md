@@ -54,7 +54,7 @@ ones (sliders at about 10 characters); the build rejects longer labels.
   it is active; leave it blank and it is off. A half-filled channel is reported
   in the log instead of being ignored. The Cyanide log channel is always on.
 - **Reactions** are the only on-device effects: haptic buzz (up to 10 pulses),
-  flashlight blink (disabled: off/cleanup cannot be guaranteed) and a loud alarm (1-60 s).
+  flashlight blink (1-10 s) and a loud alarm (1-60 s).
 - **Thresholds.** Three sliders choose the wrong-attempt number that triggers
   each part: *Alert at* (log and network channels), *React at* (haptic, flashlight)
   and *Alarm at* (the alarm, default 3). The attempt that reaches a reaction or
@@ -109,3 +109,11 @@ Limits: the API is deprecated (the log says so if it is missing), the HTTP statu
 code is not readable, and the request timeout cannot be set, so an unreachable
 host can stall the alert for up to the system default of 60 s. It has not been
 run on a phone yet.
+
+## Flashlight (0.4.3)
+
+The flashlight was switched off in 0.4.1 on a code review, not because it failed on
+a phone. It is back with the review's fixes: every on/off is read back from
+`torchMode` and a mismatch is reported as a failure, a newer run or disarming cancels
+older blink callbacks so they cannot relight it, the final off is retried, and the log
+says so if the light cannot be confirmed off.
