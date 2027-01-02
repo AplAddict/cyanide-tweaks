@@ -3,13 +3,33 @@
 // chained onto them; only other objects (NSURL, NSData, a view, ...) are handles. Switch settings arrive as true/false or 1/0.
 const VERSION = "1.1.2";
 let on = true, last = -1, lastFire = 0, stopPoll = null, pollEvery = 0, maxAttempts = 0, readFailed = false, slowLogged = 0;
-const fx = { gen: 0, torch: null, player: null, session: null, prevCat: null, haptic: null, loc: null };
+const fx = { gen: 0, torch: null, player: null, session: null, prevCat: null, haptic: null, loc: null, locGen: 0, dance: [] };
 
 const bool = k => { const v = pref(k); return v === true || v === 1 || v === "true" || v === "1"; };
-const num = (k, d) => { const v = Number(pref(k)); return isFinite(v) && pref(k) !== "" && pref(k) != null ? v : d; };
+// Every slider value is clamped to the range package.json declares (a test keeps the two in step): an out-of-range value
+// (a stale setting, a value written by hand) must not start a 10-hour alarm or a cooldown of -5.
+const RANGE = { alertAfter: [1, 10], cooldown: [0, 600], reactAfter: [1, 10], torchSeconds: [1, 10], danceSeconds: [1, 6], alarmAfter: [1, 10], alarmSeconds: [1, 60] };
+const num = (k, d) => {
+  const raw = pref(k), v = Number(raw), n = isFinite(v) && raw !== "" && raw != null ? v : d, r = RANGE[k];
+  return r ? Math.min(r[1], Math.max(r[0], n)) : n;
+};
 const str = k => { const v = pref(k); return v == null ? "" : String(v).trim(); };
-const say = s => log("[IntruderAlert] " + s);
-const scrub = e => String(e).replace(/https?:\/\/\S*/gi, "<url>");      // a webhook URL must never reach the log, even inside an error text
+// Secrets never reach the log. jinsb's OWN log prints every stored setting at app start (Prefs.m, "[PREFS]"), webhook URLs
+// included; nothing in a tweak can change that (see the docs). What this tweak writes is cleaned here: every URL becomes <url>,
+// and the pieces of the three configured URLs (token, topic, query values) are removed even when an error text quotes them
+// without the scheme.
+function secretBits() {
+  const bits = [];
+  for (const k of ["discord", "ntfy", "webhook"]) {
+    const u = str(k); if (!u) continue;
+    bits.push(u);
+    for (const p of u.replace(/^[a-z]+:\/\/[^\/]*/i, "").split(/[\/?&=#]+/)) if (p.length >= 6 && !/^(?:webhooks|thread_id)$/i.test(p)) bits.push(p);
+  }
+  return bits;
+}
+const redact = t => { let r = String(t).replace(/https?:\/\/\S*/gi, "<url>"); for (const b of secretBits()) r = r.split(b).join("[REDACTED]"); return r; };
+const say = s => log("[IntruderAlert] " + redact(s));
+const scrub = redact;
 
 // JSON with every non-ASCII character as \uXXXX so emoji survive any string bridge.
 const ascii = v => JSON.stringify(v).replace(/[\u007f-\uffff]/g, c => "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4));
@@ -90,15 +110,16 @@ function discordCard(ev, text) {
       { name: "When", value: "<t:" + when + ":T>\n<t:" + when + ":R>", inline: true }],
     footer: { text: "IZIP Intruder Alert v" + VERSION + " \u00B7 " + ev.trigger } }] };
 }
+const HTTPS = /^https:\/\/[^\/\s?#]+(?:[\/?#]\S*)?$/;      // https only: the alert carries the device name and maybe the location; a URL needs a host and no spaces
 const DISCORD = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\//;
 function sendChannels(ev, text) {
   const out = [];
   const d = str("discord");
   if (d) out.push("discord " + (DISCORD.test(d) ? httpPost(d, ascii(fitCard(discordCard(ev, text))), "application/json") : "FAILED: not a Discord webhook URL"));
   const n = str("ntfy");
-  if (n) out.push("ntfy " + (/^https?:\/\//.test(n) ? httpPost(n, text, "text/plain; charset=utf-8", { Title: "Intruder Alert", Priority: "high", Tags: "rotating_light" }) : "FAILED: not a URL"));
+  if (n) out.push("ntfy " + (HTTPS.test(n) ? httpPost(n, clip(text, 1000), "text/plain; charset=utf-8", { Title: "Intruder Alert", Priority: "high", Tags: "rotating_light" }) : "FAILED: needs an https URL"));
   const w = str("webhook");
-  if (w) out.push("webhook " + (/^https?:\/\//.test(w) ? httpPost(w, ascii(Object.assign({ text: text }, ev)), "application/json") : "FAILED: not a URL"));
+  if (w) out.push("webhook " + (HTTPS.test(w) ? httpPost(w, ascii(Object.assign({ text: text }, ev)), "application/json") : "FAILED: needs an https URL"));
   if (bool("clipboard")) {
     try { cls("UIPasteboard").generalPasteboard().setString_(text); out.push("clipboard set"); } catch (e) { out.push("clipboard FAILED: " + scrub(e)); }
   }
@@ -108,7 +129,7 @@ function sendChannels(ev, text) {
 // ---------- effects ----------
 function haptic() {
   const g = cls("UINotificationFeedbackGenerator").new(); fx.haptic = g; g.prepare();
-  for (let i = 0; i < 3; i++) after(i * 0.4, () => { try { g.notificationOccurred_(2); } catch (e) {} });
+  for (let i = 0; i < 3; i++) after(i * 0.4, () => { if (on) try { g.notificationOccurred_(2); } catch (e) {} });
   return "3 error pulses queued (feel it to confirm)";
 }
 // setTorchMode: raises an Objective-C exception when the device is not locked, so the lock result is checked first.
@@ -160,12 +181,11 @@ function alarm(secs, override, file) {
       const s = S.sharedInstance();
       if (!s) note = "silent override unavailable (no shared session)";
       else {
-        const prev = s.category();
-        s.setCategory_error_("AVAudioSessionCategoryPlayback", 0);
-        s.setActive_error_(true, 0);
-        const now = String(s.category());
-        if (now === "AVAudioSessionCategoryPlayback") { fx.session = s; fx.prevCat = prev ? String(prev) : null; note = "silent switch overridden (playback session)"; }
-        else note = "silent override FAILED (category is " + now + ")";
+        const prev = s.category(); let now;
+        fx.session = s; fx.prevCat = prev ? String(prev) : null;      // remembered before the change: an error half way must still put the category back
+        try { s.setCategory_error_("AVAudioSessionCategoryPlayback", 0); s.setActive_error_(true, 0); now = String(s.category()); } catch (e) { alarmStop(); throw e; }
+        if (now === "AVAudioSessionCategoryPlayback") note = "silent switch overridden (playback session)";
+        else { fx.session = null; fx.prevCat = null; note = "silent override FAILED (category is " + now + ")"; }
       }
     }
   }
@@ -197,6 +217,8 @@ function padButtons() {
   for (const v of views("UIView")) { const n = name(v); if (/Passcode|NumberPad|Keypad/i.test(n)) seen[n] = (seen[n] || 0) + 1; }
   return { list: [], seen };
 }
+const DANCE_KEYS = ["ia.x", "ia.y", "ia.r"];
+function danceStop() { const l = fx.dance; fx.dance = []; for (const layer of l) for (const k of DANCE_KEYS) { try { layer.removeAnimationForKey_(k); } catch (e) {} } }
 function dance(secs) {
   const found = padButtons(), list = found.list;
   if (!list.length) return "no keypad buttons on screen (the keypad must be showing). Passcode-related views: " + (JSON.stringify(found.seen) || "{}");
@@ -209,6 +231,7 @@ function dance(secs) {
   };
   for (const v of list) {
     const dur = 0.5 + Math.random() * 0.4, rep = Math.max(1, Math.round(secs / dur)), layer = v.layer();
+    fx.dance.push(layer);
     add(layer, "transform.translation.x", wave(26, 8), dur, rep, "ia.x");
     add(layer, "transform.translation.y", wave(26, 8), dur * 1.15, rep, "ia.y");
     add(layer, "transform.rotation.z", wave(0.6, 6), dur * 0.9, rep, "ia.r");
@@ -217,11 +240,15 @@ function dance(secs) {
 }
 
 // Location: CLLocationManager in SpringBoard. The read has no delegate, so it asks for updates and reads .location.
+// A manager keeps its last known location, so a fix older than a minute is not a fix (NaN = the age could not be read: accepted).
+function fixAge(l) {
+  try { const t = l.timestamp(), ms = t instanceof Date ? t.getTime() : t && typeof t.timeIntervalSince1970 === "function" ? Number(t.timeIntervalSince1970()) * 1000 : NaN; return isFinite(ms) ? Date.now() - ms : NaN; } catch (e) { return NaN; }
+}
 function locRead() {
   const mgr = fx.loc, l = mgr && mgr.location();
   if (!l) return null;
   const c = l.coordinate(), acc = Number(l.horizontalAccuracy());      // a struct arrives as [latitude, longitude]
-  if (!c || !isFinite(c[0]) || !isFinite(c[1]) || (c[0] === 0 && c[1] === 0)) return null;
+  if (!c || !isFinite(c[0]) || !isFinite(c[1]) || (c[0] === 0 && c[1] === 0) || acc < 0 || fixAge(l) > 60000) return null;      // accuracy < 0: CoreLocation says the fix is invalid
   return { lat: c[0], lon: c[1], accuracy: acc };
 }
 // authorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 always, 4 when in use. The device log of 1.1.0 showed 0 for
@@ -233,7 +260,7 @@ const authorized = s => s === 3 || s === 4;
 function locStart() {
   const L = need("CLLocationManager", "CoreLocation");
   if (!L) return "CLLocationManager missing";
-  if (!fx.loc) fx.loc = L.new();
+  locStop(); fx.loc = L.new(); ++fx.locGen;      // a new manager per lookup (no cached old fix); a newer lookup replaces a pending one
   let st = authOf(fx.loc); const steps = ["authorization " + st];
   if (!authorized(st)) {
     try { fx.loc.requestWhenInUseAuthorization(); st = authOf(fx.loc); steps.push("requestWhenInUseAuthorization -> " + st); } catch (e) { steps.push("request failed: " + scrub(e)); }
@@ -248,16 +275,17 @@ function locStart() {
   fx.loc.startUpdatingLocation();
   return "updating (" + steps.join("; ") + ")";
 }
-function locStop() { try { if (fx.loc) fx.loc.stopUpdatingLocation(); } catch (e) {} }
-function locFollowUp(ev, tries) {
+function locStop() { try { if (fx.loc) fx.loc.stopUpdatingLocation(); } catch (e) {} fx.loc = null; }
+function locFollowUp(ev, tries, gen) {
+  if (gen !== fx.locGen || !on) return;      // superseded by a newer lookup, or the tweak was switched off
   const r = locRead();
   if (r) {
     locStop();
     const ll = r.lat + "," + r.lon;
     const text = "Location: https://maps.google.com/?q=" + ll + " (accuracy " + Math.round(r.accuracy) + " m)";
-    say("location fix " + ll + " +-" + Math.round(r.accuracy) + "m");
+    say("location fix " + r.lat.toFixed(2) + "," + r.lon.toFixed(2) + " +-" + Math.round(r.accuracy) + "m");      // the log keeps about 1 km, the channels get the exact point
     say("location channels: " + (sendChannels(Object.assign({}, ev, { trigger: "location" }), text).join(", ") || "none configured"));
-  } else if (tries > 0) after(4, () => locFollowUp(ev, tries - 1));
+  } else if (tries > 0) after(4, () => locFollowUp(ev, tries - 1, gen));
   else { const st = fx.loc ? authOf(fx.loc) : -1; locStop(); say("location: no fix after 12s (authorization " + st + (authorized(st) ? ", so no signal yet" : ", not authorized") + ")"); }
 }
 function tryFx(name, f) { try { say("effect " + name + ": " + f()); } catch (e) { say("effect " + name + " FAILED: " + scrub(e)); } }
@@ -267,7 +295,8 @@ function fire(trigger, count, max, blocked) {
   const t0 = Date.now(), cool = num("cooldown", 30) * 1000, test = trigger === "test", reset = trigger === "counter-reset";
   // The cooldown only rate-limits what is SENT (channels, location). Local reactions happen on every wrong attempt from their threshold on.
   const local = n => test || (!reset && count >= n);
-  const alert = test || reset || (count >= num("alertAfter", 1) && (t0 - lastFire >= cool || count === num("alertAfter", 1)));
+  const since = t0 - lastFire;      // negative when the clock was set back: treated as elapsed, or alerts would stop until it catches up
+  const alert = test || reset || (count >= num("alertAfter", 1) && (since < 0 || since >= cool || count === num("alertAfter", 1)));
   const react = local(num("reactAfter", 1)), sound = local(num("alarmAfter", 3));
   if (!reset && !test) {      // an enabled effect that does not run says why
     const skipped = (name, isDue, n) => { if (bool(name) && !isDue) say("effect " + name + " skipped: " + "waits for attempt " + n + " (now " + count + ")"); };
@@ -281,7 +310,7 @@ function fire(trigger, count, max, blocked) {
   const text = render(str("template") || "{deviceName}: {failedAttemptCount} wrong passcode attempt(s) at {time}", ev);
   say("EVENT " + ev.trigger + " count " + count + ": " + text);
   if (alert) say("channels: " + (sendChannels(ev, text).join(", ") || "none configured"));
-  if (!reset && alert && bool("location")) tryFx("location", () => { const s = locStart(); after(4, () => locFollowUp(ev, 2)); return s; });
+  if (!reset && alert && bool("location")) tryFx("location", () => { const s = locStart(); if (fx.loc) { const gen = fx.locGen; after(4, () => locFollowUp(ev, 2, gen)); } return s; });
   if (!reset) {
     if (react && bool("haptic")) tryFx("haptic", haptic);
     if (react && bool("torch")) tryFx("torch", () => torch(num("torchSeconds", 3)));
@@ -318,7 +347,9 @@ function start() {
   if (last >= 0) say("v" + VERSION + " armed; count " + last + (maxAttempts ? " of " + maxAttempts : ""));
   schedule();
 }
-function halt() { on = false; if (stopPoll) { stopPoll(); stopPoll = null; } torchOff(); alarmStop(); locStop(); }
+// Switching off puts everything back: poll stopped, torch off (read back), alarm stopped and the audio category restored, keypad
+// animations removed, location updates stopped and the pending location message cancelled, queued haptic pulses dropped (on = false).
+function halt() { on = false; if (stopPoll) { stopPoll(); stopPoll = null; } torchOff(); alarmStop(); danceStop(); fx.locGen++; locStop(); }
 
 onSwitch(s => { s ? (bool("enabled") && start()) : halt(); });
 onPrefs(() => { if (!bool("enabled")) halt(); else if (!stopPoll) start(); else schedule(); });      // a setting change keeps the baseline count

@@ -27,14 +27,14 @@ function run(prefs, scenario, extra) {
     SBFMobileKeyBag: { sharedInstance: () => obj("kb", { state: () => obj("st", kbState), maxUnlockAttempts: () => { reads.max++; if (flags.maxThrows) throw new Error("no method maxUnlockAttempts"); return 10; } }) },
     // names and strings are plain JS strings, exactly as resident.js hands them over
     UIDevice: { currentDevice: () => ({ name: () => "ZiPhone" }) },
-    NSURL: { URLWithString_: (s) => { if (flags.urlThrows) throw new Error("bad url " + s); return flags.nilUrl ? null : { url: s }; }, fileURLWithPath_: (s) => ({ path: s }) },
+    NSURL: { URLWithString_: (s) => { if (flags.urlThrows) throw new Error("bad url " + s); if (flags.urlThrowsPath) throw new Error("invalid component " + s.replace(/^https?:\/\/[^/]+/, "")); return flags.nilUrl ? null : { url: s }; }, fileURLWithPath_: (s) => ({ path: s }) },
     NSMutableURLRequest: { requestWithURL_: (u) => { const r = { headers: {} }; return obj("req", {
       setValue_forHTTPHeaderField_: (v, k) => { assert.strictEqual(typeof v, "string"); r.headers[k] = v; },
       setHTTPBody_: (b) => { if (!b || !b.__nsdata) throw new TypeError("setHTTPBody: needs NSData"); http.push({ url: u.url, body: b.__nsdata.toString("utf8"), headers: r.headers }); } }); } },
     NSData: { alloc: () => ({ initWithBase64EncodedString_options_: (b, o) => { assert.strictEqual(o, 0); return flags.noData || !/^[A-Za-z0-9+/]*={0,2}$/.test(b) || b.length % 4 ? null : { __nsdata: Buffer.from(b, "base64") }; } }) },
     NSURLSession: { sharedSession: () => ({ dataTaskWithRequest_: () => { calls.push("NSURLSession.dataTaskWithRequest_"); return flags.noTask ? null : obj("task"); } }) },
     NSFileManager: { defaultManager: () => ({ fileExistsAtPath_: (p) => p.endsWith("alarm.caf") }) },
-    AVAudioSession: { sharedInstance: () => ({ category: () => category, setCategory_error_: (c) => { category = c; return true; }, setActive_error_: (a) => { assert.strictEqual(typeof a, "boolean"); return true; } }) },
+    AVAudioSession: { sharedInstance: () => ({ category: () => category, setCategory_error_: (c) => { category = c; return true; }, setActive_error_: (a) => { assert.strictEqual(typeof a, "boolean"); if (flags.activeThrows) throw new Error("no method setActive"); return true; } }) },
     AVAudioPlayer: { alloc: () => ({ initWithContentsOfURL_error_: () => flags.playerNil ? null : obj("player", { play: () => !flags.playFalse }) }) },
     AVCaptureDevice: { defaultDeviceWithMediaType_: (t) => { assert.strictEqual(t, "vide"); return obj("torch", {
       hasTorch: () => true, isTorchAvailable: () => !flags.torchUnavailable, isTorchModeSupported_: () => true,
@@ -46,10 +46,10 @@ function run(prefs, scenario, extra) {
     UIPasteboard: { generalPasteboard: () => obj("pb") },
     CAKeyframeAnimation: { animationWithKeyPath_: (k) => { const a = { k, vals: null, additive: null, setValues_(v) { a.vals = v; }, setDuration_() {}, setRepeatCount_() {}, setAdditive_(v) { a.additive = v; } }; anims.push(a); return a; } },
     CLLocationManager: extra.noLoc ? undefined : (() => {
-      const mgr = (auth, fix, tag) => obj("mgr" + tag, { authorizationStatus: () => auth(), location: () => (auth() === 3 || auth() === 4) && fix ? obj("loc", { coordinate: () => fix, horizontalAccuracy: () => 12 }) : null,
+      const mgr = (auth, fix, tag) => obj("mgr" + tag, { authorizationStatus: () => auth(), location: () => (auth() === 3 || auth() === 4) && fix ? obj("loc", { coordinate: () => fix, horizontalAccuracy: () => 12, timestamp: () => extra.fixAge === undefined ? null : new Date(now - extra.fixAge * 1000) }) : null,
         requestWhenInUseAuthorization: () => { if (flags.requestThrows) throw new Error("no method requestWhenInUseAuthorization"); } });
       const defAuth = flags.auth === undefined ? 3 : flags.auth;
-      return { new: () => mgr(() => defAuth, extra.fix, ""), alloc: () => ({ initWithEffectiveBundleIdentifier_: (b) => { calls.push("effective " + b); if (flags.effThrows) throw new Error("no method"); return mgr(() => flags.effAuth === undefined ? 0 : flags.effAuth, extra.effFix, "-eff"); } }) };
+      return { new: () => { calls.push("CLLocationManager.new"); return mgr(() => defAuth, extra.fix, ""); }, alloc: () => ({ initWithEffectiveBundleIdentifier_: (b) => { calls.push("effective " + b); if (flags.effThrows) throw new Error("no method"); return mgr(() => flags.effAuth === undefined ? 0 : flags.effAuth, extra.effFix, "-eff"); } }) };
     })()
   };
   if (extra.lateLoc) { const late = classes.CLLocationManager; delete classes.CLLocationManager; classes.NSBundle = { bundleWithPath_: (p) => { calls.push("bundle " + p); return { load: () => { classes.CLLocationManager = late; return true; } }; } }; }
@@ -126,7 +126,7 @@ check("dance with no keypad on screen logs the passcode views it did find", () =
 check("dance is off by default and polls faster only when on", () => { run({}, a => { wrong(a); assert.ok(!has(a, "effect dance")); assert.strictEqual(a.timers[0].s, 1); }, { views: { UIControl: pad(10) } }); run({ dance: true }, a => assert.strictEqual(a.timers[0].s, 0.4)); });
 check("location follow-up is sent once a fix arrives", () => run({ location: true, discord: WEBHOOK }, a => {
   wrong(a); assert.ok(has(a, "effect location: updating")); const before = a.http.length; a.flush();
-  assert.ok(has(a, "location fix 25.5,-80.25")); assert.strictEqual(a.http.length, before + 1);
+  assert.ok(has(a, "location fix 25.50,-80.25")); assert.strictEqual(a.http.length, before + 1);
   const e = JSON.parse(a.http[a.http.length - 1].body).embeds[0]; assert.ok(e.description.includes("maps.google.com/?q=25.5,-80.25")); assert.strictEqual(e.color, 10181046);
 }, { fix: [25.5, -80.25] }));
 check("location says so when no fix ever arrives, and when the class is missing", () => { run({ location: true }, a => { wrong(a); a.flush(); assert.ok(has(a, "no fix after 12s")); }, {}); run({ location: true }, a => { wrong(a); assert.ok(has(a, "CLLocationManager missing")); }, { noLoc: true }); });
@@ -239,7 +239,7 @@ check("14 the first wrong attempt animates on the very next poll tick", () => { 
 check("15 location: an unauthorized manager tries the request and a manager for another bundle, and logs each", () => run({ location: true, discord: WEBHOOK }, a => {
   wrong(a); assert.ok(has(a, "effect location: updating (authorization 0; requestWhenInUseAuthorization -> 0; manager for com.apple.Maps -> 3)"), a.logs.join("\n"));
   assert.ok(a.calls.includes("mgr.requestWhenInUseAuthorization")); assert.ok(a.calls.includes("effective com.apple.Maps")); assert.ok(a.calls.includes("mgr-eff.startUpdatingLocation")); assert.ok(!a.calls.includes("mgr.startUpdatingLocation"));
-  const n = a.http.length; a.flush(); assert.ok(has(a, "location fix 1.5,2.5")); assert.strictEqual(a.http.length, n + 1);
+  const n = a.http.length; a.flush(); assert.ok(has(a, "location fix 1.50,2.50")); assert.strictEqual(a.http.length, n + 1);
 }, { fix: null, effFix: [1.5, 2.5], flags: { auth: 0, effAuth: 3 } }));
 check("15 location: nothing authorizes, the log says which status and that it is not authorized", () => run({ location: true }, a => {
   wrong(a); assert.ok(has(a, "authorization 0; requestWhenInUseAuthorization -> 0; manager for com.apple.Maps -> 0")); a.flush(); assert.ok(has(a, "no fix after 12s (authorization 0, not authorized)"), a.logs.join("\n"));
@@ -247,7 +247,7 @@ check("15 location: nothing authorizes, the log says which status and that it is
 check("15 location: missing private methods are caught and logged", () => run({ location: true }, a => {
   wrong(a); assert.ok(has(a, "request failed: Error: no method requestWhenInUseAuthorization")); assert.ok(has(a, "effective bundle failed")); assert.strictEqual(a.errors.length, 0);
 }, { flags: { auth: 0, requestThrows: true, effThrows: true } }));
-check("15 location: an authorized manager is used as is", () => run({ location: true }, a => { wrong(a); assert.ok(has(a, "updating (authorization 3)")); assert.ok(!a.calls.includes("mgr.requestWhenInUseAuthorization")); a.flush(); assert.ok(has(a, "location fix 5,6")); }, { fix: [5, 6] }));
+check("15 location: an authorized manager is used as is", () => run({ location: true }, a => { wrong(a); assert.ok(has(a, "updating (authorization 3)")); assert.ok(!a.calls.includes("mgr.requestWhenInUseAuthorization")); a.flush(); assert.ok(has(a, "location fix 5.00,6.00")); }, { fix: [5, 6] }));
 check("16 an enabled effect that waits for its threshold says so", () => run({ alarm: true, alarmAfter: 3, haptic: true, reactAfter: 1 }, a => {
   wrong(a, 1); assert.ok(has(a, "effect alarm skipped: waits for attempt 3 (now 1)"), a.logs.join("\n")); assert.ok(!has(a, "effect haptic skipped"));
   a.advance(1000); wrong(a, 2); assert.ok(has(a, "effect alarm skipped: waits for attempt 3 (now 2)")); assert.ok(has(a, "effect haptic:") && !has(a, "effect haptic skipped"), "reactions are not held back by the cooldown");
@@ -256,4 +256,74 @@ check("16 an enabled effect that waits for its threshold says so", () => run({ a
 check("16 disabled effects and the test alert never log a skip", () => run({ test: true }, a => { assert.ok(!has(a, "skipped")); wrong(a); assert.ok(!has(a, "skipped")); }));
 check("16 below every threshold the log says so instead of blaming the cooldown", () => run({ alertAfter: 2, reactAfter: 2, alarmAfter: 3 }, a => { wrong(a, 1); assert.ok(has(a, "no threshold reached (count 1)")); }));
 check("17 the dance happens on every quick wrong attempt, not only the first", () => run({ dance: true, cooldown: 600 }, a => { const b = []; wrong(a, 1); a.advance(2000); a.logs.length = 0; wrong(a, 2); assert.ok(has(a, "effect dance:")); assert.ok(has(a, "channels skipped: cooldown")); }, { views: { SBGlassPasscodeNumberPadButton: Array.from({ length: 10 }, () => ({ class: () => "SBGlassPasscodeNumberPadButton", layer: () => ({ addAnimation_forKey_() {} }) })) } }));
+// ---- audit of 1.1.2: safety, secrets, bounds (tests written before the fixes) ----
+const SECRETS = { discord: "https://discord.com/api/webhooks/123456789/TOKENSECRET", ntfy: "https://ntfy.sh/NTFYTOPICSECRET", webhook: "https://example.com/hook/HOOKSECRET?k=QUERYSECRET" };
+const FRAGMENTS = ["TOKENSECRET", "NTFYTOPICSECRET", "HOOKSECRET", "QUERYSECRET", "123456789"];
+const leaks = a => FRAGMENTS.filter(f => a.logs.join("\n").includes(f));
+check("18 a full run with every channel, location, errors and a URL in the template never logs a secret fragment", () => {
+  for (const flags of [{}, { urlThrows: true }, { urlThrowsPath: true }, { noData: true }, { noTask: true }]) {
+    run(Object.assign({ location: true, clipboard: true, template: "see " + SECRETS.discord + " {failedAttemptCount}" }, SECRETS), a => {
+      wrong(a); a.flush(); a.advance(60000); a.setCount(0); a.tick(); assert.ok(a.logs.length > 3);
+      assert.deepStrictEqual(leaks(a), [], JSON.stringify(flags) + "\n" + a.logs.join("\n"));
+    }, { fix: [25.123456, -80.654321], flags });
+  }
+});
+check("18 a bare token inside an exception text (no scheme) is redacted from the log", () => run(SECRETS, a => {
+  wrong(a); assert.ok(has(a, "FAILED")); assert.deepStrictEqual(leaks(a), [], a.logs.join("\n"));
+}, { flags: { urlThrowsPath: true } }));
+check("19 only https URLs are used: plain http and a URL without a host are refused, nothing is sent", () => {
+  for (const u of ["http://ntfy.sh/t", "https://", "https:///x", "ftp://x/y", "https://a b/c"]) run({ ntfy: u, webhook: u }, a => { wrong(a); assert.strictEqual(a.http.length, 0, u); assert.ok(has(a, "ntfy FAILED") && has(a, "webhook FAILED"), u); });
+  run({ ntfy: "https://ntfy.sh/t", webhook: "https://example.com/h" }, a => { wrong(a); assert.strictEqual(a.http.length, 2); });
+});
+check("19 an http Discord URL is refused as before", () => run({ discord: "http://discord.com/api/webhooks/1/a" }, a => { wrong(a); assert.strictEqual(a.http.length, 0); }));
+check("20 the ntfy body is cut to 1000 characters", () => run({ ntfy: "https://ntfy.sh/t", template: "x".repeat(3000) }, a => { wrong(a); assert.ok(a.http[0].body.length <= 1000 && a.http[0].body.endsWith("\u2026")); }));
+check("21 sliders are clamped to the range package.json declares", () => {
+  const pkg = JSON.parse(fs.readFileSync(ROOT + "/jinsb/source/tweaks/IntruderAlert/package.json", "utf8"));
+  run({ alarm: true, alarmAfter: 1, alarmSeconds: 9999 }, a => { wrong(a); assert.ok(has(a, "for 60s;"), a.logs.join("\n")); });
+  run({ alarm: true, alarmAfter: 1, alarmSeconds: -4 }, a => { wrong(a); assert.ok(has(a, "for 1s;"), a.logs.join("\n")); });
+  run({ torch: true, torchSeconds: 99 }, a => { wrong(a); assert.ok(has(a, "blinking for 10s"), a.logs.join("\n")); });
+  run({ dance: true, danceSeconds: 99 }, a => { wrong(a); assert.ok(has(a, "for 6s ("), a.logs.join("\n")); }, { views: { SBGlassPasscodeNumberPadButton: pad(10, "SBGlassPasscodeNumberPadButton") } });
+  run({ alertAfter: 0, discord: WEBHOOK }, a => { wrong(a, 1); assert.strictEqual(a.http.length, 1); });
+  run({ alertAfter: 99, discord: WEBHOOK }, a => { wrong(a, 9); assert.strictEqual(a.http.length, 0); a.advance(40000); wrong(a, 10); assert.strictEqual(a.http.length, 1); });
+  const src = /const RANGE = (\{[^;]*\});/.exec(SRC); assert.ok(src, "RANGE table missing");
+  const range = new Function("return " + src[1])();
+  for (const p of pkg.prefs.filter(p => p.kind === "slider")) assert.deepStrictEqual(range[p.key], [p.min, p.max], p.key);
+});
+check("21 a negative cooldown means no cooldown, a huge one means 600 s", () => {
+  run({ cooldown: -50, discord: WEBHOOK }, a => { wrong(a, 1); a.advance(1000); wrong(a, 2); assert.strictEqual(a.http.length, 2); });
+  run({ cooldown: 99999, discord: WEBHOOK }, a => { wrong(a, 1); a.advance(599000); wrong(a, 2); assert.strictEqual(a.http.length, 1, "still inside 600 s"); a.advance(2000); wrong(a, 3); assert.strictEqual(a.http.length, 2); });
+});
+check("22 a clock set backwards does not silence the alerts until it catches up", () => run({ cooldown: 600, discord: WEBHOOK }, a => {
+  wrong(a, 1); a.advance(-100000); wrong(a, 2); assert.strictEqual(a.http.length, 2, a.logs.join("\n"));
+}));
+check("23 switching off undoes every running effect and cancels pending ones", () => {
+  const b = pad(10, "SBGlassPasscodeNumberPadButton"), removed = [];
+  for (const x of b) { const lay = x.layer; x.layer = () => Object.assign(lay(), { removeAnimationForKey_: k => removed.push(k) }); }
+  run({ haptic: true, torch: true, dance: true, alarm: true, alarmAfter: 1, location: true, discord: WEBHOOK }, a => {
+    wrong(a); assert.strictEqual(a.category(), "AVAudioSessionCategoryPlayback"); const sent = a.http.length;
+    a.sw[0](false);
+    assert.strictEqual(a.category(), "AVAudioSessionCategorySoloAmbient"); assert.ok(a.calls.includes("player.stop")); assert.strictEqual(a.torch(), 0);
+    assert.ok(a.calls.includes("mgr.stopUpdatingLocation")); assert.ok(["ia.x", "ia.y", "ia.r"].every(k => removed.includes(k)), removed.join());
+    a.tick(); assert.strictEqual(a.live().length, 0, "no repeating timer may survive");
+    const pulses = a.calls.filter(c => c === "haptic.notificationOccurred_").length; a.flush();
+    assert.strictEqual(a.calls.filter(c => c === "haptic.notificationOccurred_").length, pulses, "queued haptic pulses must not fire after switch-off");
+    assert.strictEqual(a.http.length, sent, "the location follow-up must not send after switch-off"); assert.strictEqual(a.torch(), 0);
+  }, { views: { SBGlassPasscodeNumberPadButton: b }, fix: [1, 2] });
+});
+check("23 a later alert switched on again works after a switch-off", () => run({ discord: WEBHOOK }, a => { a.sw[0](false); a.sw[0](true); assert.strictEqual(a.live().length, 1); wrong(a, 1); assert.strictEqual(a.http.length, 1); }));
+check("24 a failure while opening the audio session puts the category back", () => run({ alarm: true, alarmAfter: 1 }, a => {
+  wrong(a); assert.ok(has(a, "effect alarm FAILED"), a.logs.join("\n")); assert.strictEqual(a.category(), "AVAudioSessionCategorySoloAmbient");
+}, { flags: { activeThrows: true } }));
+check("25 the log holds a rounded location (2 decimals), the message to the channels the exact one", () => run({ location: true, discord: WEBHOOK }, a => {
+  wrong(a); a.flush(); assert.ok(has(a, "location fix 25.12,-80.65"), a.logs.join("\n")); assert.ok(!a.logs.join("\n").includes("123456") && !a.logs.join("\n").includes("654321"));
+  assert.ok(JSON.parse(a.http[a.http.length - 1].body).embeds[0].description.includes("25.123456,-80.654321"));
+}, { fix: [25.123456, -80.654321] }));
+check("26 a cached fix from long ago is not sent as the current location", () => run({ location: true, discord: WEBHOOK }, a => {
+  wrong(a); const n = a.http.length; a.flush(); assert.strictEqual(a.http.length, n); assert.ok(has(a, "no fix after 12s"));
+}, { fix: [1, 2], fixAge: 3600 }));
+check("26 a fresh fix (or one whose age cannot be read) is sent", () => { run({ location: true }, a => { wrong(a); a.flush(); assert.ok(has(a, "location fix 1.00,2.00")); }, { fix: [1, 2], fixAge: 5 }); run({ location: true }, a => { wrong(a); a.flush(); assert.ok(has(a, "location fix 1.00,2.00")); }, { fix: [1, 2] }); });
+check("26 every lookup uses a new location manager; two quick alerts give one follow-up", () => run({ location: true, discord: WEBHOOK, cooldown: 0 }, a => {
+  wrong(a, 1); a.advance(1000); wrong(a, 2); const n = a.http.length; a.flush();
+  assert.strictEqual(a.calls.filter(c => c === "CLLocationManager.new").length, 2); assert.strictEqual(a.http.length, n + 1, "one location message, not two");
+}, { fix: [1, 2] }));
 console.log("all " + passed + " passed");
