@@ -1,18 +1,18 @@
 {
   "repoName": "IZIP Cyanide Tweaks",
-  "author": "IZIP",
+  "author": "IZIP (AplAddict)",
   "tweaks": [
     {
       "id": "izip.intruder-alert",
-      "name": "Intruder Alert",
+      "name": "Intruder Alert (Beta)",
       "version": "0.5.2",
-      "author": "IZIP",
+      "author": "IZIP (AplAddict)",
       "symbol": "bell.badge.fill",
-      "description": "Watches the failed-passcode counter and alerts you. Fill in a Discord, ntfy or webhook URL to turn that channel on. Optional loud alarm (can override the silent switch), haptic buzz and flashlight blink, each with its own wrong-attempt threshold, plus Universal Clipboard.",
+      "description": "Beta. Watches the failed-passcode counter and alerts you. Fill in a Discord, ntfy or webhook URL to turn that channel on. Optional loud alarm (can override the silent switch), haptic buzz and flashlight blink, each with its own wrong-attempt threshold, plus Universal Clipboard.",
       "scriptURL": "https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/tweaks/intruder_alert.js",
       "minIOS": "27.0",
       "maxIOS": "27.2.1",
-      "compatibilityNote": "Counter confirmed on iPhone18,2 / 27.0.1. Network channels and effects are untested on device."
+      "compatibilityNote": "Counter confirmed on iPhone18,2 / 27.0.1. Discord delivery worked in the 0.5.0 device log. ntfy, webhook, clipboard and whether the haptic, flashlight and alarm are felt, seen or heard are unconfirmed."
     }
   ]
 }

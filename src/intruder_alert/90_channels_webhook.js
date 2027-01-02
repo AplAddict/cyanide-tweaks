@@ -31,7 +31,7 @@ IA.channels.register({
     id: "discord", label: "Discord webhook", group: "http", activeWhen: ["url"],
     validate: function (cfg) {
         var p = webhookProblems(cfg);
-        if (cfg.url && cfg.url.indexOf("discord.com/api/webhooks/") === -1 && cfg.url.indexOf("discordapp.com/api/webhooks/") === -1)
+        if (cfg.url && !/^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\//.test(cfg.url))
             p.push("URL does not look like a Discord webhook");
         return p;
     },
