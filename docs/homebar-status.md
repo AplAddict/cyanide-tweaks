@@ -19,7 +19,7 @@ An unset or unreachable Feed URL, stale data, invalid JSON, an unknown state, or
 ## Live feed details
 
 - Feed URL must be `https://`. Every refresh interval (30-600 s, default 60) the tweak sends one GET through the system URL cache and reads the cached response back on its own 2-second tick. It never blocks SpringBoard, and there is no synchronous load anywhere in the source.
-- The response is limited to 4096 bytes and must be valid, fresh JSON with `schema`, `observed_at`, an optional `status.state` and optional `values`. Format and examples are on the setup guide page.
+- The response is limited to 4096 bytes and must be valid, fresh JSON with `v: 1`, integer Unix-second `observed_at` and `expires_at`, and optional top-level `state` and `values`. Format and examples are on the setup guide page.
 - The feed host sees your phone's IP address when polled.
 - The log (jinsb's Log tab) records only lines starting with `HBS`: a start line with the version, hook lines, one `walk ... result ...` line, and bounded `feed host=... via=cache valid ...` lines (host only, never the path). Repeated lines are not logged twice in a row.
 
