@@ -12,6 +12,7 @@ node test/camerapop.test.js | tail -1
 node test/homebar-status.test.js | tail -1
 
 python3 scripts/validate_jinsb.py
+python3 scripts/check_site.py
 
 # The committed jinsb feed must hash to what repo.json says (fresh clone, no rebuild).
 python3 - <<'PY'

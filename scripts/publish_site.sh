@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # publish_site.sh: put the jinsb source and its page on isaaczipperstein.com/jinsb/
 #   1. builds the source (make_jinsb_source.py) and runs check_all.sh; any failure stops here, nothing is published
-#   2. writes the page (make_repo_page.py) and re-checks every package's sha256 against repo.json in the staging folder
+#   2. writes the page (make_repo_page.py), adds the files in site/jinsb/ (Home Bar Status guide, bridge, agent skill) and re-checks every package's sha256 against repo.json in the staging folder
 #   3. copies repo.json, icon.png, packages/, index.html, style.css and copy.js into the portfolio checkout's public/jinsb
 #      (the vite input, so a rebuild of dist keeps them) and into dist/jinsb (what nginx serves now)
 # The portfolio's nginx routes /jinsb/ (see docs/site.md); this script changes nothing else of the site.
@@ -36,6 +36,8 @@ python3 scripts/make_repo_page.py jinsb/repo.json "$stage" >/dev/null
 cp jinsb/repo.json jinsb/icon.png "$stage/"
 cp -R jinsb/packages "$stage/packages"
 [ -d jinsb/icons ] && cp -R jinsb/icons "$stage/icons" || true
+# Hand-written pages and downloads that live beside the feed (site/jinsb/), kept so --delete-after never removes them.
+[ -d site/jinsb ] && cp -R site/jinsb/. "$stage/"
 python3 - "$stage" <<'PY'
 import hashlib, json, sys
 root = sys.argv[1]

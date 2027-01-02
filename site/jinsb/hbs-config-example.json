@@ -1,0 +1,24 @@
+{
+  "port": 8769,
+  "refresh_seconds": 60,
+  "sources": [
+    {
+      "type": "command",
+      "id": "status",
+      "command": [
+        "python3",
+        "-c",
+        "import json; print(json.dumps({'state':'working'}))"
+      ]
+    },
+    {
+      "type": "command",
+      "id": "battery",
+      "command": [
+        "python3",
+        "-c",
+        "import json; print(json.dumps({'value':64}))"
+      ]
+    }
+  ]
+}

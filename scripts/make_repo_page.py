@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # make_repo_page.py <repo.json> <out folder>     writes index.html, style.css and copy.js for the source's page
-# The page lists what repo.json lists; nothing is typed in by hand. No scripts but the copy button, no external requests
+# The page lists what repo.json lists; nothing is typed in by hand (the Home Bar Status guide link appears when that tweak is listed). No scripts but the copy button, no external requests
 # (the site CSP allows only self and cloudflareinsights).
 #
 # Beta convention: a package whose name ends in " (Beta)" gets a "Beta" pill and a title without the suffix.
@@ -117,6 +117,11 @@ def render(pkgs, css_v, js_v):
         if has("izip.camera-pop")
         else ""
     )
+    guide = (
+        '  <p class="note">Home Bar Status needs a feed you host. <a href="home-bar-status.html">Read the setup guide</a>; it includes a skill for an AI agent.</p>\n'
+        if has("izip.homebar-status")
+        else ""
+    )
     items = "\n    ".join(tile(p) for p in pkgs)
     return f"""<!doctype html>
 <html lang="en">
@@ -153,7 +158,7 @@ def render(pkgs, css_v, js_v):
     {items}
   </ul>
   <p class="note">{e(note)}</p>
-  <footer>
+{guide}  <footer>
     <div class="links"><a href="https://github.com/AplAddict/izip-repo">Source and docs</a><a href="https://isaaczipperstein.com/">isaaczipperstein.com</a><a href="https://x.com/AplAddict">@AplAddict on X</a></div>{credit}
   </footer>
 </main>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0d10">
+<meta name="color-scheme" content="dark">
+<title>Home Bar Status · Live feed setup — IZIP</title>
+<meta name="description" content="Set up a private HTTPS live feed for Home Bar Status. A practical guide for state and 0–100 value sources, with a downloadable Python bridge and troubleshooting.">
+<link rel="canonical" href="https://isaaczipperstein.com/jinsb/home-bar-status.html">
+<link rel="icon" type="image/png" href="/jinsb/icon.png">
+<link rel="stylesheet" href="/jinsb/style.css">
+<link rel="stylesheet" href="/jinsb/home-bar-status.css">
+</head>
+<body>
+<main class="guide">
+  <nav class="guide-back" aria-label="Breadcrumb"><a href="/jinsb/">← IZIP tweak repo</a></nav>
+  <header class="guide-hero"><span class="guide-mark" aria-hidden="true"><i></i></span><div><p class="eyebrow">JINSB · HOME BAR STATUS</p><h1>Make the bar<br><em>mean something.</em></h1><p class="sub">Your own live data, not an AI account requirement.</p></div></header>
+  <p class="guide-intro">Home Bar Status can color the Home Bar from a <strong>state</strong> or fill it from a <strong>0–100 value</strong>. You choose what those mean: a build, battery, queue, progress, or something else. Nothing connects to your accounts automatically.</p>
+  <p class="guide-warning"><strong>New and lightly tested.</strong> Home Bar Status is in the <a href="/jinsb/">IZIP Repo</a>. These steps match version 0.5.0 or newer; older dev betas have different settings. It has been tried on one phone (iPhone18,2, iOS 27.0.1). Live feeds require an HTTPS endpoint that your phone can reach.</p>
+
+  <div class="guide-nav" aria-label="On this page"><a href="#choose">Choose a mode</a><a href="#feed">Create a feed</a><a href="#connect">Connect your phone</a><a href="#agent">Use an AI assistant</a><a href="#diagnose">Troubleshoot</a></div>
+
+  <section id="choose" aria-labelledby="choose-title"><p class="eyebrow">01 / WHAT TO SHOW</p><h2 id="choose-title">Choose a mode.</h2>
+    <div class="mode-grid">
+      <article><div class="bar-demo state-demo" aria-hidden="true"></div><h3>State</h3><p>Send <code>idle</code>, <code>working</code>, <code>waiting</code>, or <code>error</code>. Each has a preset look. Your producer maps its own events to those four words.</p></article>
+      <article><div class="bar-demo value-demo" aria-hidden="true"></div><h3>Value</h3><p>Send a number from <code>0</code> to <code>100</code> and name it, for example <code>battery</code>. The fill uses that percentage. Select the value id in tweak settings.</p></article>
+    </div>
+    <p class="guide-tip">The default colors suit remaining capacity: green at 50+, yellow at 20–49, red below 20. Every State and Value color can be changed in the tweak settings (a color name or <code>#RRGGBB</code>), so you can make them mean something else. The Manual source needs no feed.</p>
+  </section>
+
+  <section id="feed" aria-labelledby="feed-title"><p class="eyebrow">02 / RUN A FEED</p><h2 id="feed-title">Start with the example. Then supply your own data.</h2>
+    <p>Download the dependency-free Python bridge and an example config. The example always reports <code>working</code> and <code>64</code>—it proves the path, <strong>not</strong> a live integration.</p>
+    <div class="guide-actions"><a href="hbs_feed.py" download>Download bridge (.py) ↗</a><a href="hbs-config-example.json" download>Download example config (.json) ↗</a></div>
+    <ol class="guide-steps">
+      <li>Put both files together. Rename the config to <code>config.json</code>.</li>
+      <li>In a terminal, run <code>python3 hbs_feed.py once --config config.json</code>. Check that it prints JSON with <code>state</code> and <code>values</code>.</li>
+      <li>Run <code>python3 hbs_feed.py run --config config.json</code>. This serves <code>http://127.0.0.1:8769/status.json</code> on your computer only. Keep it running or use a service manager.</li>
+      <li>Replace the example commands in <code>config.json</code> with your own programs. A status program prints <code>{"state":"working"}</code>; a value program prints <code>{"value":64}</code>. Run <code>once</code> again to verify the change. Commands run on <em>your computer</em>, not on the iPhone.</li>
+    </ol>
+    <p>Example feed response:</p>
+    <pre><code>{"v":1,"observed_at":1800000000,"expires_at":1800000300,
+ "state":"working",
+ "values":{"battery":{"value":64}}}</code></pre>
+    <p>The timestamps above are <strong>illustrative, not current</strong>. Your server must generate fresh Unix-second timestamps; the bridge does that for you. You can also serve this format yourself without the bridge. Value ids use lowercase letters, digits and underscores (up to 24 characters). Optional <code>reset_at</code> must be a future Unix-second timestamp; if it passes, the value becomes unavailable. The source programs may be Python, shell commands, or any executable that prints one JSON object.</p>
+    <p>The bridge also supports a JSON file source and an optional Hermes-profile adapter, but neither is required. It is not a built-in Claude, Codex, or other account linker; do not assume a standard Hermes install has a feed endpoint.</p>
+  </section>
+
+  <section id="connect" aria-labelledby="connect-title"><p class="eyebrow">03 / CONNECT YOUR PHONE</p><h2 id="connect-title">Give the phone a private HTTPS URL.</h2>
+    <p><code>127.0.0.1</code> means <em>the computer running the bridge</em>; entering that address on your phone will not reach it. Put an HTTPS reverse proxy or private Tailnet route in front. For Tailscale Serve on that computer, one option is:</p>
+    <pre><code>tailscale serve --bg --https=8452 http://127.0.0.1:8769</code></pre>
+    <p>With Tailscale active on the phone, open your own <code>https://YOUR-TAILNET-HOST:8452/status.json</code> in Safari first. You should see JSON. Tailscale Serve is <strong>tailnet-only</strong>; do not enable Funnel for this feed. If you use a different HTTPS proxy, configure its access control yourself.</p>
+    <ol class="guide-steps">
+      <li>In the tweak, choose <strong>State (live feed)</strong> or <strong>Value (live feed)</strong>.</li>
+      <li>Paste that same HTTPS address into <strong>Feed URL</strong>. The default is empty; no server is built into the tweak.</li>
+      <li>For Value, set <strong>Value id</strong> to the name you sent (for the example, <code>battery</code>). Empty means the lowest available value, retained for older usage feeds.</li>
+      <li>Optional: under <strong>State and Value colors</strong>, type a color name or <code>#RRGGBB</code> for any state or for the high (50+), middle (20–49) and low (below 20) Value ranges.</li>
+      <li>To check the connection, open jinsb’s Log tab and look for an <code>HBS feed …</code> line. <code>via=cache valid</code> means the phone is reading your feed.</li>
+    </ol>
+    <p class="guide-tip">Do not put credentials, tokens, passwords or secret-bearing query parameters in the feed body or Feed URL. The selected host sees your phone’s IP and poll times. Keep the URL on a private network or protect it at the HTTPS proxy. The bridge itself has no login.</p>
+  </section>
+
+  <section id="agent" aria-labelledby="agent-title"><p class="eyebrow">04 / LET AN ASSISTANT DO IT</p><h2 id="agent-title">Hand the setup to an AI agent.</h2>
+    <p>If you use an AI agent that can run commands on your computer (Claude Code, Codex, Hermes or similar), give it the setup skill. It asks what you want the bar to mean, builds and tests the feed with the bridge, and tells you exactly what to tap on your phone.</p>
+    <div class="guide-actions"><a href="home-bar-status-skill.md" download>Download the setup skill (.md) ↗</a></div>
+    <ol class="guide-steps">
+      <li>Save the file where your agent loads skills, or paste its contents into the chat.</li>
+      <li>Tell it what to show, for example: <em>“Use the Home Bar Status setup skill. I want the bar to go red when my backup job fails.”</em></li>
+      <li>It will ask before it installs a service or runs Tailscale. Read each command before you approve it.</li>
+      <li>Finish on your phone with the steps in section 03, then send the agent the <code>HBS feed</code> log line so it can check the result.</li>
+    </ol>
+    <p class="guide-tip">The skill has no access to your accounts and your phone. It tells the agent never to put secrets in the feed and never to use Tailscale Funnel. An agent can make mistakes: check what it writes to <code>config.json</code>, because those commands run on your computer.</p>
+  </section>
+
+  <section id="diagnose" aria-labelledby="diagnose-title"><p class="eyebrow">05 / IF IT LOOKS WRONG</p><h2 id="diagnose-title">What the bar is telling you.</h2>
+    <dl class="diagnostics">
+      <div><dt>Dim white state or striped value</dt><dd>The feed is missing, unreachable, expired, invalid, or the chosen Value id is absent. This is <em>unknown</em>, not zero. Check the URL in Safari, the bridge terminal, and the <code>HBS feed</code> lines in jinsb’s Log tab.</dd></div>
+      <div><dt>The bar never changes</dt><dd>An example command returns a constant. Replace it with a real command and check that <code>once</code> produces different output when your source changes. The tweak polls every 60 seconds by default.</dd></div>
+      <div><dt>Log says “nothing in the URL cache yet”</dt><dd>The first request can arrive after the next two-second tick, so one such line is normal. If it keeps repeating, the request is not arriving or the response is not being cached: open the same URL in Safari on the phone and check Tailscale or your proxy.</dd></div>
+      <div><dt>Colors feel backwards</dt><dd>The default Value colors assume “more is better.” Swap the high, middle and low colors in <strong>State and Value colors</strong>, or map your data to a more useful 0–100 value.</dd></div>
+    </dl>
+  </section>
+  <footer class="guide-footer"><a href="/jinsb/">← Back to IZIP Repo</a><span>Guide for Home Bar Status 0.5.0 · no account linking</span></footer>
+</main>
+</body>
+</html>
