@@ -1,15 +1,16 @@
-// Home Bar Status 0.5.0 - SpringBoard overlay. Mock-tested against a strict SpringBoard fake; checked on the author's phone only.
+// Home Bar Status 0.6.1 - SpringBoard overlay. This logging update is mock-tested, not phone-verified.
 // Every line it logs starts with "HBS". It finds the Home Bar by looking (class names that contain Pill, Grabber,
 // HomeAffordance or HomeBar), not by trusting one private class. Network use is limited to the optional live feed
 // (one https GET to the URL you set, read back through the system URL cache); no files or credentials are touched.
-const VERSION = "0.5.0";
+const VERSION = "0.6.1";
 // The only class names with evidence in the local refs (ChromaHomeBarX.xm:79-83, 314, 406; iOS 13-era). They are
 // hooked only if they exist AND answer layoutSubviews; nothing else is hooked by name.
 const KNOWN = ["MTStaticColorPillView", "MTLumaDodgePillView"];
 const HINTS = ["pill", "grabber", "homeaffordance", "homebar"];
 const TAG = 1212633857;          // marks our overlay so it is found again SpringBoard-side (JS proxies differ on every call)
 const MAX_OVERLAYS = 4, MAX_TRACKED = 8, MAX_ENTRIES = 20, MAX_NODES = 2500, MAX_WINDOW_NODES = 600, MAX_DEPTH = 30, MAX_WINDOWS = 24;
-const MAX_RECORDS = 60, MAX_LINES = 200, MAX_AUTO_WALKS = 6, MAX_LINE = 300, TICK_SECONDS = 2;
+const MAX_RECORDS = 60, MAX_LINES = 200, MAX_AUTO_WALKS = 6, MAX_LINE = 160, TICK_SECONDS = 2;
+const CATEGORY_LINES = 20, DETAIL_GAP_SECONDS = 1, REPEAT_SECONDS = 30;   // log caps (see say)
 // Sources: Manual paints user-selected colors; State/Value sources can represent any user's activity or percentage.
 // State and Value read a user-supplied HTTPS feed; their colors are settings. Older stored source names still work.
 const STYLES = ["Solid", "Gradient", "Gradient flow", "Rainbow", "Rainbow flow", "Color cycle", "Pulse"];
@@ -29,12 +30,112 @@ const lastCustom = {};           // last valid custom color per setting, used wh
 let frames = 0, animStop = null;
 const tracked = [];              // { overlay, segs, n, w, h }  (segs: one UIView per color segment; empty when n is 1)
 let switchedOn = true;           // jinsb only starts this script when the switch is on; onSwitch keeps it current
-let ticks = 0, lines = 0, errors = 0, autoWalks = MAX_AUTO_WALKS, learned = null, lastLine = "";
+let ticks = 0, lines = 0, errors = 0, autoWalks = MAX_AUTO_WALKS, learned = null, lastPlacement = null;
 
-function say(text) {
-  if (lines >= MAX_LINES || text === lastLine) return;   // bounded, and a repeated line is not logged twice in a row
-  lines++; lastLine = text;
-  log("HBS " + (text.length > MAX_LINE ? text.slice(0, MAX_LINE) + "..." : text));
+// Logging. Quiet by default: startup, bounded change summaries and errors. Per-poll, per-walk and hook detail
+// is logged only when the Verbose log switch is on. Rules (logging only, no behavior): an identical line in a category is
+// not repeated (a "(xN)" note is written when it changes or every 30 seconds); detail lines are at most one per second per
+// category; every category is capped at 20 lines, then one "suppressed" note; no hostnames, URLs or paths.
+const logCats = {};
+const verbose = () => { const v = pref("verbose"); return v === true || v === 1; }; // jinsb may return a numeric switch
+const readyKey = "izip.homebar-status.ready";
+function readyStore(value) {
+  const state = ask(ask(cls("NSThread"), "mainThread"), "threadDictionary");
+  if (!state) return null;
+  if (value !== undefined) ask(state, "setObject:forKey:", value, readyKey);
+  return String(ask(state, "objectForKey:", readyKey));
+}
+const logOut = [];
+let lastOutputAt = -Infinity;
+function flushOutput() {
+  const now = Date.now() / 1000;
+  if (!verbose()) for (let i = logOut.length - 1; i >= 0; i--) if (logOut[i].detail) logOut.splice(i, 1);
+  if (now - lastOutputAt < DETAIL_GAP_SECONDS) return;
+  while (logOut.length) {
+    const item = logOut.shift();
+    if (lines >= (item.cat === "error" ? MAX_LINES : MAX_LINES - CATEGORY_LINES)) continue;
+    lines++; lastOutputAt = now; log(item.text); return;
+  }
+}
+function emit(text, cat, detail) {
+  // Keep twenty global slots for late errors even if the feed is busy all session.
+  if (lines + logOut.length >= (cat === "error" ? MAX_LINES : MAX_LINES - CATEGORY_LINES)) return;
+  const item = { cat, detail: !!detail, text: "HBS " + (text.length > MAX_LINE - 4 ? text.slice(0, MAX_LINE - 7) + "..." : text) };
+  if (cat === "error") {
+    const firstNonError = logOut.findIndex(p => p.cat !== "error");
+    logOut.splice(firstNonError < 0 ? logOut.length : firstNonError, 0, item);
+  } else logOut.push(item);
+  flushOutput();
+}
+function putLog(cat, c, line, now, detail) {
+  if (c.capped) return false;
+  if (c.lines >= CATEGORY_LINES) {
+    c.capped = true;
+    if (now - c.at < DETAIL_GAP_SECONDS) { c.noticePending = true; c.noticePendingDetail = !!detail; }
+    else { c.at = now; emit(cat + ": suppressed 1+ lines after " + CATEGORY_LINES, cat, detail); }
+    return false;
+  }
+  if (now - c.at < DETAIL_GAP_SECONDS) {
+    if (cat === "switch" || cat === "feed" || cat === "error") {
+      if (c.pending.length < CATEGORY_LINES) c.pending.push({ line, detail: !!detail });
+      else c.pendingOverflow = true;
+      return true;
+    }
+    // Keep the latest state; preserve a repeat summary before the pending change.
+    if (c.pending.length && !/ \(x\d+\)$/.test(c.pending[c.pending.length - 1].line) && !/ \(x\d+\)$/.test(line)) c.pending[c.pending.length - 1] = { line, detail: !!detail };
+    else if (c.pending.length < 2) c.pending.push({ line, detail: !!detail });
+    else c.pending[1] = { line, detail: !!detail };
+    return true;
+  }
+  c.lines++; c.at = now; emit(line, cat, detail); return true;
+}
+function flushLogs() {
+  flushOutput();
+  const now = Date.now() / 1000;
+  for (const cat of Object.keys(logCats)) {
+    const c = logCats[cat];
+    if (!verbose()) {
+      c.pending = c.pending.filter(p => !p.detail);
+      if (c.lastDetail) { c.repeats = 0; c.last = null; c.lastDetail = false; }
+      if (c.noticePendingDetail) c.noticePending = false;
+    }
+    if (c.noticePending && now - c.at >= DETAIL_GAP_SECONDS) {
+      c.noticePending = false; c.at = now;
+      emit(cat + ": suppressed 1+ lines after " + CATEGORY_LINES, cat, c.noticePendingDetail);
+    }
+    if (c.pending.length && now - c.at >= DETAIL_GAP_SECONDS) {
+      const p = c.pending.shift(); putLog(cat, c, p.line, now, p.detail);
+    }
+    if (c.pendingOverflow && c.lines >= CATEGORY_LINES) {
+      c.pendingOverflow = false; c.pending.length = 0; c.capped = true; c.noticePending = true; c.noticePendingDetail = false;
+    }
+    if (c.repeats > 0 && now - c.flushed >= REPEAT_SECONDS) {
+      const n = c.repeats + 1;
+      if (putLog(cat, c, c.last + " (x" + n + ")", now, c.lastDetail)) { c.repeats = 0; c.flushed = now; }
+    }
+  }
+  flushOutput();
+}
+function say(cat, text, detail) {
+  if (detail && !verbose()) return;
+  // Exception text is untrusted and may contain a URL, path or credential. Log only a fixed stage and error class.
+  if (cat === "error") {
+    const stage = /^(error in (?:feed|frame|start|tick|switch)|link (?:openGuide|openSite|openX) failed):/.exec(String(text));
+    const kind = /:\s*(TypeError|RangeError|SyntaxError|ReferenceError|Error):/.exec(String(text));
+    text = (stage ? stage[1] : "error") + ": " + (kind ? kind[1] : "exception");
+  }
+  flushLogs();
+  const now = Date.now() / 1000, c = logCats[cat] || (logCats[cat] = { last: null, repeats: 0, flushed: 0, at: -Infinity, lines: 0, capped: false, pending: [] });
+  if (c.capped) return;
+  const put = (line, isDetail = detail) => putLog(cat, c, line, now, isDetail);
+  if (text === c.last) {
+    c.repeats++;
+    if (now - c.flushed >= REPEAT_SECONDS && put(text + " (x" + (c.repeats + 1) + ")")) { c.repeats = 0; c.flushed = now; }
+    return;
+  }
+  if (c.repeats > 0) { const n = c.repeats + 1; c.repeats = 0; if (!put(c.last + " (x" + n + ")", c.lastDetail)) return; }
+  c.last = text; c.lastDetail = !!detail; c.flushed = now;
+  put(text);
 }
 const has = (obj, selector) => !!obj && typeof obj.call === "function" && !!obj.call("respondsToSelector:", selector);
 const ask = (obj, selector, ...args) => has(obj, selector) ? obj.call(selector, ...args) : undefined;
@@ -104,7 +205,7 @@ function usageLook(pct) {   // pct 0-100, or null = unavailable (striped, never 
   const on = pct >= 50 ? liveColor("colorHigh", palette.Green) : pct >= 20 ? liveColor("colorMid", palette.Yellow) : liveColor("colorLow", palette.Red);
   return { n: USAGE_SEGMENTS, animated: false, paint: () => Array.from({ length: USAGE_SEGMENTS }, (_, i) => (i + 0.5) / USAGE_SEGMENTS * 100 <= pct ? on.concat(1) : [255, 255, 255, 0.18]) };
 }
-// ---- live feed: user-supplied HTTPS JSON (see the setup guide at https://isaaczipperstein.com/jinsb/home-bar-status.html). The tweak cannot pass a completion block, so it
+// ---- live feed: user-supplied HTTPS JSON (see feed/README.md). The tweak cannot pass a completion block, so it
 // fires a request (the response lands in the shared URL cache) and reads the cache back on its own tick. Nothing here blocks
 // and nothing ever blocks. Every value is validated and fresh or it is unknown.
 // Source names stored by older versions. "Live input" (settings written by something else) was removed: nothing wrote them.
@@ -171,25 +272,54 @@ function feedUsage() {
   const all = Object.values(d.usage);
   return all.length ? Math.min(...all) : null;
 }
-function feedNote(line) {
-  if (line === feed.last || feed.logs >= MAX_FEED_LOGS) return;
-  feed.last = line; feed.logs++;
-  say("feed " + line);
+function boundedFeedSummary(summary, previous) {
+  const full = "feed " + summary;
+  if (full.length <= MAX_LINE - 4) return full;
+  const sep = " values=", at = summary.indexOf(sep);
+  if (at < 0) return full; // Fixed diagnostic, not a user value set.
+  const values = summary.slice(at + sep.length).split(",");
+  const oldAt = previous ? previous.indexOf(sep) : -1;
+  const oldValues = oldAt < 0 ? [] : previous.slice(oldAt + sep.length).split(",");
+  const old = new Map(oldValues.map(v => [v.split("=")[0], v]));
+  const current = new Set(values.map(v => v.split("=")[0]));
+  const changed = values.filter(v => old.get(v.split("=")[0]) !== v);
+  const removed = oldValues.map(v => v.split("=")[0]).filter(k => !current.has(k));
+  const delta = changed.length || removed.length;
+  const prefix = "feed " + summary.slice(0, at) + " values ";
+  // An end-of-line fingerprint distinguishes even multiple changes beyond the visible sample.
+  let hash = 2166136261;
+  for (let i = 0; i < summary.length; i++) hash = Math.imul(hash ^ summary.charCodeAt(i), 16777619) >>> 0;
+  const suffix = " #" + hash.toString(16).padStart(8, "0");
+  const body = oldAt < 0 || !delta ? "sample=" + values.slice(0, 2).join(",") :
+    (changed.length ? "changed=" + changed.join(",") : "") +
+    (removed.length ? (changed.length ? " " : "") + "removed=" + removed.join(",") : "");
+  return prefix + body.slice(0, Math.max(0, MAX_LINE - 4 - prefix.length - suffix.length)) + suffix;
+}
+function feedNote(summary, detail) {   // summary: logged when it changes; detail (host-free poll line): verbose only, bounded
+  if (summary !== feed.last) {
+    const line = boundedFeedSummary(summary, feed.last);
+    feed.last = summary;
+    say("feed", line); // Deduplicate after final formatting, not on a truncated full summary.
+  }
+  if (verbose() && feed.logs < MAX_FEED_LOGS) { feed.logs++; say("feedpoll", "feed " + detail, true); }
+  else if (verbose() && feed.logs === MAX_FEED_LOGS) { feed.logs++; say("feedpoll", "poll detail: suppressed after " + MAX_FEED_LOGS, true); }
 }
 function feedTick(force) {
   const url = feedUrl();
-  if (!url) { feed.data = null; feed.why = "no valid https URL"; feedNote("Feed URL is empty or not https://host/path - set it in this tweak's settings"); return; }
+  if (!url) { feed.data = null; feed.why = "no valid https URL"; feedNote("Feed URL is empty or not https://host/path - set it in this tweak's settings", "no valid https URL"); return; }
   const now = Date.now() / 1000, poll = clamp(Number(pref("feedPoll")) || 60, 30, 600), key = pref("mode") + "|" + url;
   if (key !== feed.key) { feed.key = key; feed.data = null; feed.firedAt = 0; feed.polls = 0; feed.why = "not polled"; force = true; }
   const text = readCache(url);
   if (force || now - feed.firedAt >= poll) { feed.firedAt = now; feed.polls++; feed.sent = fireFetch(url); }
   const parsed = text ? parseFeed(text, now) : { why: feed.sent ? "request sent, nothing in the URL cache yet" : "request could not be sent" };
   feed.data = parsed.data || null; feed.why = parsed.data ? "ok" : parsed.why;
-  feedNote("host=" + url.replace(/^https:\/\//, "").split("/")[0] + " via=" + (text ? "cache" : "none") + " " + (parsed.data ? "valid age=" + Math.round(now - parsed.data.observed) + "s state=" + parsed.data.state + " values=" + Object.keys(parsed.data.usage).join(",") : "invalid: " + parsed.why));
+  const via = text ? "cache" : "none";
+  feedNote("via=" + via + " " + (parsed.data ? "valid state=" + parsed.data.state + " values=" + Object.keys(parsed.data.usage).sort().map(k => k + "=" + parsed.data.usage[k]).join(",") : "invalid: " + parsed.why.replace(/^expired \d+s ago$/, "expired")),
+    "poll " + feed.polls + " via=" + via + " " + (parsed.data ? "valid age=" + Math.round(now - parsed.data.observed) + "s state=" + parsed.data.state + " values=" + Object.keys(parsed.data.usage).join(",") : "invalid: " + parsed.why));
 }
 function guardedFeed(force) {
   if (!feedActive()) return;
-  try { feedTick(force); } catch (e) { if (errors++ < 5) say("error in feed: " + String(e)); }
+  try { feedTick(force); } catch (e) { errors++; say("error", "error in feed: " + String(e)); }
 }
 // The visual for the current settings, or null (unknown source/style/color: nothing is drawn).
 function visual() {
@@ -325,7 +455,7 @@ function syncAnimation() {
   const want = switchedOn && tracked.length > 0 && (() => { const v = visual(); return !!v && v.animated; })();
   if (want && !animStop) animStop = every(FRAME_SECONDS, () => {
     frames++;
-    try { prune(); if (!tracked.length || !repaintAll()) syncAnimation(); } catch (e) { if (errors++ < 5) say("error in frame: " + String(e)); }
+    try { prune(); if (!tracked.length || !repaintAll()) syncAnimation(); } catch (e) { errors++; say("error", "error in frame: " + String(e)); }
   });
   else if (!want && animStop) { animStop(); animStop = null; }
 }
@@ -409,15 +539,23 @@ function scan(stage) {
     placed = same.map(c => place(c.view, c.bounds)).join("/") + " on " + best.name + (best.via ? " (inside " + best.via + ")" : "") + " x" + same.length;
   } else if (cands.length) placed = "matches found but none pill-sized and visible";
   syncAnimation();
-  if (wantWalk || placed) say((result ? "walk windows=" + result.windows.length + " [" + result.windows.slice(0, 10).join(" ") + "] nodes=" + result.seen + (result.truncated ? " TRUNCATED" : "") + " matches=" + result.records.length + " " : "") + "result " + (placed || "no overlay"));
+  if (wantWalk || placed) {
+    const outcome = (placed || "no overlay").replace(/\b(placed|updated)\b/g, "drawn").replace(/(drawn)(\/drawn)+/g, "$1");
+    const cut = result && result.truncated ? " (scan truncated)" : "";
+    const placement = "result " + outcome + cut;
+    if (placement !== lastPlacement) { lastPlacement = placement; say("walk", placement); }
+    if (result) say("walkdetail", "walk windows=" + result.windows.length + " [" + result.windows.slice(0, 10).join(" ") + "] nodes=" + result.seen + (result.truncated ? " TRUNCATED" : "") + " matches=" + result.records.length + " " + (placed || "no overlay"), true);
+  }
 }
 function guarded(stage) {
-  try { scan(stage); } catch (e) { if (errors++ < 5) say("error in " + stage + ": " + String(e)); }
+  try { scan(stage); } catch (e) { errors++; say("error", "error in " + stage + ": " + String(e)); }
 }
 
 // ---- jinsb wiring ----
 onSwitch(on => {
+  if (switchedOn !== (on === true)) say("switch", "switch " + (on === true ? "on" : "off"));
   switchedOn = on === true;
+  try { readyStore(VERSION + "|" + (switchedOn ? "on" : "off")); } catch (e) { say("error", "error in switch: " + String(e)); }
   if (!switchedOn) { removeAll(); return; }
   guardedFeed(false);
   guarded("switch");
@@ -433,7 +571,7 @@ function openLinks() {
       const url = ask(cls("NSURL"), "URLWithString:", LINKS[key]), app = ask(cls("UIApplication"), "sharedApplication");
       if (url && app) ask(app, "openURL:options:completionHandler:", url, {}, null);
       if (typeof setPref === "function") { linkSeen[key] = false; setPref(key, false); }
-    } catch (e) { say("link " + key + " failed: " + String(e)); }
+    } catch (e) { say("error", "link " + key + " failed: " + String(e)); }
   }
 }
 for (const key in LINKS) linkSeen[key] = pref(key) === true;
@@ -457,14 +595,22 @@ for (const name of KNOWN) {
       if (switchedOn) place(self, rect(ask(self, "bounds")));
       return result;
     });
-    say("hook " + name + "." + selector + " " + (ok ? "installed" : "refused"));
+    say("hook." + name + "." + selector, "hook " + name + "." + selector + " " + (ok ? "installed" : "refused"), ok);
   }
 }
 
-say("v" + VERSION + " start");
+// A fresh JS context can be injected twice into the same SpringBoard process. The main thread's dictionary
+// survives JS contexts but resets on process restart. This holds only version/enabled banner state, never feed data.
+try {
+  if (readyStore() !== VERSION + "|on") {
+    say("start", "v" + VERSION + " ready");
+    readyStore(VERSION + "|on");
+  }
+} catch (e) { say("error", "error in start: " + String(e)); say("start", "v" + VERSION + " ready"); }
 guardedFeed(false);
 guarded("start");
 every(TICK_SECONDS, () => {
+  flushLogs();
   ticks++;
   if (!switchedOn) return;
   guardedFeed(false);

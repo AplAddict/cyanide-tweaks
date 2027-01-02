@@ -1,6 +1,10 @@
-# Home Bar Status (0.5.0)
+# Home Bar Status (0.6.1)
 
 Colors the iPhone Home Bar (the pill at the bottom of the screen) with a SpringBoard overlay. Setup guide: https://isaaczipperstein.com/jinsb/home-bar-status.html
+
+## 0.6.1 changelog
+
+Public promotion of the audited dev 0.6.0 logging update. The public version is one patch higher so jinsb can offer an update to phones already on the dev version. This changes logging and adds a **Verbose log** switch (off by default); feed fetching, rendering and polling behavior are unchanged. Quiet logs report startup, feed state/value-set changes, meaningful placement changes and errors rather than every successful hook, scan, poll or redraw. Verbose enables bounded detail. Repeats are deduplicated, categories have caps and suppression notices, and a shared output limit reserves capacity for later errors. Neither mode logs the feed hostname, URL path or exception text. A scripted mock comparison produced 16 lines before, 3 with Verbose off and 19 with it on; those are not phone-log measurements. This specific build is **not verified on a phone**. Its 0.x version reflects that limit, not a 1.0.0 device-tested release.
 
 ## Sources (`Source` setting)
 
@@ -21,7 +25,7 @@ An unset or unreachable Feed URL, stale data, invalid JSON, an unknown state, or
 - Feed URL must be `https://`. Every refresh interval (30-600 s, default 60) the tweak sends one GET through the system URL cache and reads the cached response back on its own 2-second tick. It never blocks SpringBoard, and there is no synchronous load anywhere in the source.
 - The response is limited to 4096 bytes and must be valid, fresh JSON with `v: 1`, integer Unix-second `observed_at` and `expires_at`, and optional top-level `state` and `values`. Format and examples are on the setup guide page.
 - The feed host sees your phone's IP address when polled.
-- The log (jinsb's Log tab) records only lines starting with `HBS`: a start line with the version, hook lines, one `walk ... result ...` line, and bounded `feed host=... via=cache valid ...` lines (host only, never the path). Repeated lines are not logged twice in a row.
+- The log (jinsb's Log tab) uses `HBS` lines. With Verbose off, expect startup, changed feed/placement summaries and errors; per-hook, scan and poll detail requires Verbose. Lines are rate-limited and capped by category; after a cap, later events in that category may not appear until the JS session restarts. Feed host/path and exception details are never logged.
 
 ## Safety
 
@@ -32,5 +36,5 @@ An unset or unreachable Feed URL, stale data, invalid JSON, an unknown state, or
 
 ## Verification
 
-- 84 tests run against a strict fake SpringBoard: any selector or argument the tweak should not use makes the fake throw. This proves the script's logic, not real iOS behavior.
-- The author has used it on one phone (iPhone18,2, iOS 27.0.1) with a live feed. It has not been tested on other devices or versions, and the strict-fake tests are not device verification.
+- 112 tests run against a strict fake SpringBoard: any selector or argument the tweak should not use makes the fake throw. This tests script logic, not real iOS behavior. The logging update also passed independent Astra and Opus source/mock audits with no P1 findings.
+- An earlier version showed a live feed on one phone (iPhone18,2, iOS 27.0.1); 0.6.1 has **not** had a supervised phone test. It is not verified on other devices or versions.

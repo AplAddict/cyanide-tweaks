@@ -16,13 +16,13 @@
   {
    "id": "izip.homebar-status",
    "name": "Home Bar Status",
-   "version": "0.5.0",
+   "version": "0.6.1",
    "author": "IZIP (AplAddict)",
    "description": "Experimental SpringBoard Home Bar color overlay. Manual styles, or a State (idle, working, waiting, error) or Value (0–100) from your own HTTPS JSON feed, each with customizable colors. A feed can represent activity, battery, progress or another percentage. Logs start with HBS.",
    "section": "System",
    "only": "bar",
-   "file": "packages/izip.homebar-status-0.5.0.json",
-   "sha256": "6fa8dfbf7b724d3205b71ccc1259e224814e5b02f8284b2515899c4c0bad8c1c"
+   "file": "packages/izip.homebar-status-0.6.1.json",
+   "sha256": "151b7ef480d80a3a12b1ff0b49cea8af0f318ae9d46e02098e532da47d5afaeb"
   },
   {
    "id": "izip.intruder-alert",

@@ -15,7 +15,7 @@ Intruder Alert and Camera Pop are **betas** (their names end in "(Beta)"). Camer
 - **Intruder Alert**: alerts you (Discord, ntfy, generic webhook, alarm, flashlight, haptic, dancing keypad, location) when someone enters a wrong passcode. It reads `failedAttemptCount` from `SBFMobileKeyBag`. Webhook URLs are typed into the app, never into this repo. Docs: `docs/jinsb-intruder-alert.md`.
 - **Camera Pop 0.6.5**: double click Camera Control, or hold at the screen edge and pull inward, to pop out your recent apps; open one as a PullOver-style overlay. Needs an iPhone with Camera Control. Docs: `docs/camera-pop.md`.
 
-- **Home Bar Status**: colors the Home Bar with manual styles or a State / 0-100 Value read from an HTTPS feed you host (not tied to any AI service), with customizable colors. Setup guide: <https://isaaczipperstein.com/jinsb/home-bar-status.html>. Docs: `docs/homebar-status.md`.
+- **Home Bar Status 0.6.1**: colors the Home Bar with manual styles or a State / 0-100 Value read from an HTTPS feed you host (not tied to any AI service), with customizable colors. Quiet-by-default logs and a default-off Verbose log switch; this build is mock-tested, not phone-verified. Setup guide: <https://isaaczipperstein.com/jinsb/home-bar-status.html>. Docs: `docs/homebar-status.md`.
 
 Target: iPhone18,2, iOS 27.0.1. Nothing here is tested on other devices or versions.
 
