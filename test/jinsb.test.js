@@ -33,6 +33,7 @@ function run(prefs, scenario, extra) {
       setHTTPBody_: (b) => { if (!b || !b.__nsdata) throw new TypeError("setHTTPBody: needs NSData"); http.push({ url: u.url, body: b.__nsdata.toString("utf8"), headers: r.headers }); } }); } },
     NSData: { alloc: () => ({ initWithBase64EncodedString_options_: (b, o) => { assert.strictEqual(o, 0); return flags.noData || !/^[A-Za-z0-9+/]*={0,2}$/.test(b) || b.length % 4 ? null : { __nsdata: Buffer.from(b, "base64") }; } }) },
     NSURLSession: { sharedSession: () => ({ dataTaskWithRequest_: () => { calls.push("NSURLSession.dataTaskWithRequest_"); return flags.noTask ? null : obj("task"); } }) },
+    UIApplication: { sharedApplication: () => ({ openURL_options_completionHandler_: (u, o, c) => { calls.push("open " + u.url); assert.strictEqual(c, null); } }) },
     NSFileManager: { defaultManager: () => ({ fileExistsAtPath_: (p) => p.endsWith("alarm.caf") }) },
     AVAudioSession: { sharedInstance: () => ({ category: () => category, setCategory_error_: (c) => { category = c; return true; }, setActive_error_: (a) => { assert.strictEqual(typeof a, "boolean"); if (flags.activeThrows) throw new Error("no method setActive"); return true; } }) },
     AVAudioPlayer: { alloc: () => ({ initWithContentsOfURL_error_: () => flags.playerNil ? null : obj("player", { play: () => !flags.playFalse }) }) },
@@ -225,6 +226,16 @@ check("13 version is the same in tweak.js, package.json, repo.json and the built
   const data = fs.readFileSync(ROOT + "/jinsb/" + repo.file); assert.strictEqual(crypto.createHash("sha256").update(data).digest("hex"), repo.sha256);
   const built = JSON.parse(data.toString("utf8")); assert.strictEqual(built.script, SRC); assert.strictEqual(built.version, v);
   assert.ok(fs.readdirSync(ROOT + "/jinsb/packages").includes("izip.intruder-alert-" + v + ".json")); assert.strictEqual(fs.readdirSync(ROOT + "/jinsb/packages").filter(f => f.startsWith("izip.intruder-alert-")).length, 1);
+});
+check("13 link switches open their address once when turned on", () => {
+  const a = run({ enabled: true }, () => {});
+  const opens = () => a.calls.filter(c => typeof c === "string" && c.startsWith("open "));
+  a.pr[0](); assert.strictEqual(opens().length, 0, "nothing opens without a flip");
+  a.P.openSite = true; a.pr[0](); assert.deepStrictEqual(opens(), ["open https://isaaczipperstein.com/"]);
+  a.pr[0](); assert.strictEqual(opens().length, 1, "a later settings change does not open it again (no setPref here, the switch stays on)");
+  a.P.openSite = false; a.pr[0](); assert.strictEqual(opens().length, 1, "turning it off opens nothing");
+  a.P.openX = true; a.pr[0](); assert.deepStrictEqual(opens().slice(1), ["open https://x.com/AplAddict"]);
+  assert.deepStrictEqual(a.errors, []);
 });
 check("13 every preference the tweak reads exists in package.json", () => {
   const pkg = JSON.parse(fs.readFileSync(ROOT + "/jinsb/source/tweaks/IntruderAlert/package.json", "utf8")), keys = new Set(pkg.prefs.map(p => p.key));

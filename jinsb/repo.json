@@ -1,37 +1,27 @@
 {
  "name": "IZIP Repo",
- "description": "Intruder Alert: reacts when someone enters a wrong passcode. Camera Pop (experimental): Camera Control and the screen edge open your recent apps as a PullOver-style overlay.",
+ "description": "Betas. Intruder Alert: reacts when someone enters a wrong passcode. Camera Pop: Camera Control and the screen edge open your recent apps as a PullOver-style overlay.",
  "packages": [
   {
-   "id": "izip.camera-control-probe",
-   "name": "Camera Control Probe",
-   "version": "0.3.0",
-   "author": "IZIP",
-   "description": "Read-only probe: logs what SpringBoard does when you touch, press, or slide the Camera Control button (objects, recognizers, selectors, values, timing, frontmost app). Changes nothing.",
-   "section": "Diagnostics",
-   "file": "packages/izip.camera-control-probe-0.3.0.json",
-   "sha256": "c62bb1aa5c67200209819232caf52743eb6beeae183d1dfee37df43b0eb59140"
-  },
-  {
    "id": "izip.camera-pop",
-   "name": "Camera Pop",
-   "version": "0.6.1",
-   "author": "IZIP. Based on PullOver Pro by Jond_ie; original PullOver by c1d3r (Will Smillie). GPL-3.0",
-   "description": "Experimental. Double click Camera Control and your recent apps pop out at the right edge; single clicks move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. Tap an icon to open it. Optionally hold at the screen edge and pull inward to bring the menu out. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0.",
+   "name": "Camera Pop (Beta)",
+   "version": "0.6.2",
+   "author": "IZIP (AplAddict)",
+   "description": "Beta. Double click Camera Control and your recent apps pop out at the right edge; single clicks move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. Tap an icon to open it. Optionally hold at the screen edge and pull inward to bring the menu out. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0.",
    "section": "System",
    "only": "bar",
-   "file": "packages/izip.camera-pop-0.6.1.json",
-   "sha256": "49bef4e5e84f286da32cc6ea1ed34e7cd1fb636771914141932986cdf91c8dfa"
+   "file": "packages/izip.camera-pop-0.6.2.json",
+   "sha256": "9b0649844e5a1631f9999eed4f43a0efdeb1793929d2c7177488bea0e11adde8"
   },
   {
    "id": "izip.intruder-alert",
-   "name": "Intruder Alert",
-   "version": "1.1.2",
-   "author": "IZIP",
-   "description": "Alerts you (Discord, ntfy, webhook, alarm, flashlight, haptic, dancing keypad, location) when someone enters a wrong passcode.",
+   "name": "Intruder Alert (Beta)",
+   "version": "1.1.3",
+   "author": "IZIP (AplAddict)",
+   "description": "Beta. Alerts you (Discord, ntfy, webhook, alarm, flashlight, haptic, dancing keypad, location) when someone enters a wrong passcode.",
    "section": "Security",
-   "file": "packages/izip.intruder-alert-1.1.2.json",
-   "sha256": "3801007d09438b5e499fc7f66d592adf3d42f7bb07d440cb181e3229f6a55bc6"
+   "file": "packages/izip.intruder-alert-1.1.3.json",
+   "sha256": "3817a42b775a4deaa99141bd41034f3464f1b6590781d72652f61f7003b2c3a1"
   }
  ],
  "icon": "icon.png"

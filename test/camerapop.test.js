@@ -165,7 +165,26 @@ check("package has the requested id, version and credits", () => {
 check("no webhook or secret value is in the tweak", () => { assert.ok(!/discord(app)?\.com\/api\/webhooks|hooks\.slack|https?:\/\/[^\s"']*token/i.test(SRC + JSON.stringify(PKG))); });
 check("no slide, diagnostics or self-test code or settings are left", () => {
   assert.ok(!/_dynamicButtons|translationInView|selfTest|diagnostics|logOnly|autoCycle|slideStep|reverseSlide|holdDelay|stepSeconds|"trigger"/.test(SRC + JSON.stringify(PKG)));
-  assert.deepStrictEqual(PKG.prefs.filter(p => p.key).map(p => p.key), ["source", "count", "favorites", "doubleTime", "closeTime", "openHold", "menuDouble", "shortPress", "tapIcons", "edge", "edgeHold", "haptics", "closeOnHome"]);
+  assert.deepStrictEqual(PKG.prefs.filter(p => p.key).map(p => p.key), ["source", "count", "favorites", "doubleTime", "closeTime", "openHold", "menuDouble", "shortPress", "tapIcons", "edge", "edgeHold", "haptics", "closeOnHome", "openSite", "openX"]);
+});
+
+// ---- link buttons ----
+check("a link switch turned on opens its address once and is put back off", () => {
+  const w = makeWorld({});
+  const opened = () => w.calls.filter(c => c.sel === "openURL:options:completionHandler:").length;
+  const urls = () => w.calls.filter(c => c.obj === "NSURL" && c.sel === "URLWithString:").map(c => c.args[0]);
+  w.onPrefs();
+  assert.strictEqual(opened(), 0, "nothing opens without a flip");
+  w.prefs.openSite = true; w.onPrefs();
+  assert.deepStrictEqual(urls(), ["https://isaaczipperstein.com/"]); assert.strictEqual(opened(), 1); assert.strictEqual(w.prefs.openSite, false);
+  w.onPrefs(); assert.strictEqual(opened(), 1, "a settings change later does not open it again");
+  w.prefs.openX = true; w.onPrefs();
+  assert.deepStrictEqual(urls(), ["https://isaaczipperstein.com/", "https://x.com/AplAddict"]); assert.strictEqual(opened(), 2); assert.strictEqual(w.prefs.openX, false);
+});
+check("a link that fails to open is logged and nothing else breaks", () => {
+  const w = makeWorld({ prefs: { edge: "Off" } });
+  w.prefs.openSite = true; w.prefs.edge = "Off";
+  assert.doesNotThrow(() => w.onPrefs());
 });
 
 // ---- start ----

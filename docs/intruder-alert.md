@@ -156,8 +156,9 @@ versioned `/api/v10/webhooks/` path was refused.
 ## Release notes for this build
 
 - `tweaks/intruder_alert.js` is generated and rebuilds byte for byte from `src/intruder_alert/`.
-- Published version is 0.5.2. The Discord embed clamp was added to 0.5.2 after the first 0.5.2
-  commit without raising the number, so two different files have been called 0.5.2. Cyanide
+- Published version is 0.5.3. The Discord embed clamp was added to 0.5.2 after the first 0.5.2
+  commit without raising the number, so two different files were called 0.5.2; 0.5.3 is the
+  first version with the fixed Discord host check. Cyanide
   also offers an update when the script text changes, so installed copies still refresh.
 - The feed marks this tweak as a beta: name `Intruder Alert (Beta)`, description starting
   `Beta. `. The id `izip.intruder-alert` is Cyanide's storage key and did not change.

@@ -1,7 +1,7 @@
 {
   "id": "izip.camera-pop",
   "name": "Camera Pop (Beta)",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "author": "IZIP (AplAddict)",
   "section": "System",
   "only": "bar",
@@ -121,6 +121,22 @@
       "title": "Close when going home or to the App Switcher",
       "kind": "switch",
       "default": true
+    },
+    {
+      "key": "openSite",
+      "title": "Open isaaczipperstein.com",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "key": "openX",
+      "title": "Open @AplAddict on X",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "kind": "note",
+      "title": "The two switches above are buttons: flip one and the link opens, then it switches itself off. By IZIP (AplAddict)."
     }
   ]
 }

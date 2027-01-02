@@ -2,7 +2,7 @@
 
 Port of Intruder Alert to [jinsb](https://github.com/34306/jinsb) (checked against jinsb 2.6.0).
 It polls `SBFMobileKeyBag.state.failedAttemptCount` once a second (every 0.4 s while the keypad dance
-is on) and reacts to each new wrong passcode. Version 1.1.2. Source: `jinsb/source/tweaks/IntruderAlert/`. Published feed: `jinsb/repo.json` and
+is on) and reacts to each new wrong passcode. Version 1.1.3. Source: `jinsb/source/tweaks/IntruderAlert/`. Published feed: `jinsb/repo.json` and
 `jinsb/packages/`.
 
 Add `https://isaaczipperstein.com/jinsb/` in jinsb's
@@ -173,7 +173,7 @@ runs `validate_repo.py` and `validate_jinsb.py`, and checks the `sha256`.
 On device, with a private Discord channel. Use a **new** webhook, and do not share the jinsb log afterwards
 (see *Secrets and the log*). Each step only after the previous one passes; one reaction per run.
 
-1. Install. In the jinsb **Log** tab expect `[IntruderAlert] v1.1.2 armed; count 0 of 10`. No such line:
+1. Install. In the jinsb **Log** tab expect `[IntruderAlert] v1.1.3 armed; count 0 of 10`. No such line:
    stop, copy the `[JS izip.intruder-alert]` lines (they hold no URL).
 2. Enter the webhook, turn **Test alert** on, close and reopen jinsb. Expect `EVENT test …` and
    `channels: discord queued (delivery is not confirmed here)`, **and a card in the channel**. No card: delivery is not working,
@@ -197,7 +197,7 @@ jinsb's own problems with the script start with `[JS izip.intruder-alert]`.
 
 | Line | Meaning |
 |---|---|
-| `v1.1.2 armed; count N of M` | Poll running; N wrong attempts now, lockout at M. |
+| `v1.1.3 armed; count N of M` | Poll running; N wrong attempts now, lockout at M. |
 | `detector unavailable …` / `poll cannot read the count …` | `SBFMobileKeyBag` could not be read; nothing will fire. |
 | `EVENT <trigger> count N: <text>` | A wrong attempt (or reset, or test) was handled. It is logged even when only the local effects run. Triggers: `failed-attempt`, `device-blocked`, `counter-reset`, `test`. |
 | `channels: discord queued …` | Request handed to `NSURLSession`. Not delivery confirmation. |

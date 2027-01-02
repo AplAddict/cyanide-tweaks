@@ -1,7 +1,7 @@
 // Intruder Alert for jinsb. Reads SBFMobileKeyBag.state.failedAttemptCount on a timer.
 // jinsb hands NSString, NSNumber, NSArray and NSDictionary results over as plain JavaScript values, so no message can be
 // chained onto them; only other objects (NSURL, NSData, a view, ...) are handles. Switch settings arrive as true/false or 1/0.
-const VERSION = "1.1.2";
+const VERSION = "1.1.3";
 let on = true, last = -1, lastFire = 0, stopPoll = null, pollEvery = 0, maxAttempts = 0, readFailed = false, slowLogged = 0;
 const fx = { gen: 0, torch: null, player: null, session: null, prevCat: null, haptic: null, loc: null, locGen: 0, dance: [] };
 
@@ -351,8 +351,24 @@ function start() {
 // animations removed, location updates stopped and the pending location message cancelled, queued haptic pulses dropped (on = false).
 function halt() { on = false; if (stopPoll) { stopPoll(); stopPoll = null; } torchOff(); alarmStop(); danceStop(); fx.locGen++; locStop(); }
 
+// Link buttons: a switch in Settings works as a button. Turning it on opens the link; the switch is put back off where jinsb allows it.
+const LINKS = { openSite: "https://isaaczipperstein.com/", openX: "https://x.com/AplAddict" };
+const linkSeen = { openSite: !!pref("openSite"), openX: !!pref("openX") };
+function openLinks() {
+  for (const key in LINKS) {
+    try {
+      const now = !!pref(key), was = linkSeen[key];
+      linkSeen[key] = now;
+      if (!now || was) continue;
+      const url = cls("NSURL").URLWithString_(LINKS[key]);
+      if (url) cls("UIApplication").sharedApplication().openURL_options_completionHandler_(url, {}, null);
+      if (typeof setPref === "function") { linkSeen[key] = false; setPref(key, false); }
+    } catch (e) { say("link", String(e)); }
+  }
+}
+
 onSwitch(s => { s ? (bool("enabled") && start()) : halt(); });
-onPrefs(() => { if (!bool("enabled")) halt(); else if (!stopPoll) start(); else schedule(); });      // a setting change keeps the baseline count
+onPrefs(() => { openLinks(); if (!bool("enabled")) halt(); else if (!stopPoll) start(); else schedule(); });      // a setting change keeps the baseline count
 if (bool("enabled")) {
   start();
   if (bool("test")) fire("test", Math.max(last, 0), maxAttempts, false);

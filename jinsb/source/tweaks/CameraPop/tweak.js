@@ -15,7 +15,7 @@
 // What is confirmed on a phone and what is not: docs/camera-pop.md. The tweak logs one line at start, its errors, and one line
 // per hold at a screen edge; every line starts with "[CameraPop]".
 
-const VERSION = "0.6.1";
+const VERSION = "0.6.2";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
@@ -722,7 +722,23 @@ hooked("SBControlCenterController", "_willPresent", (self, orig) => { try { if (
 hooked("SBCoverSheetPresentationManager", "_prepareForPresentationTransitionForUserGesture:", (self, orig) => { try { if (open || pop) closeAll(); } catch (e) { L("cover sheet", String(e)); } orig(); });
 hooked("SBApplication", "_didExitWithContext:", (self, orig) => { orig(); try { if (open && hosted && self.bundleIdentifier() === pinned) close(); } catch (e) { L("app exit", String(e)); } });
 
-onPrefs(() => { favorites = null; try { syncWindow(); } catch (e) { L("settings", String(e)); } });
+// Link buttons: a switch in Settings works as a button. Turning it on opens the link; the switch is put back off where jinsb allows it.
+const LINKS = { openSite: "https://isaaczipperstein.com/", openX: "https://x.com/AplAddict" };
+const linkSeen = { openSite: !!pref("openSite"), openX: !!pref("openX") };
+function openLinks() {
+  for (const key in LINKS) {
+    try {
+      const now = !!pref(key), was = linkSeen[key];
+      linkSeen[key] = now;
+      if (!now || was) continue;
+      const url = cls("NSURL").call("URLWithString:", LINKS[key]);
+      if (url) cls("UIApplication").sharedApplication().call("openURL:options:completionHandler:", url, {}, null);
+      if (typeof setPref === "function") { linkSeen[key] = false; setPref(key, false); }
+    } catch (e) { L("link", String(e)); }
+  }
+}
+
+onPrefs(() => { openLinks(); favorites = null; try { syncWindow(); } catch (e) { L("settings", String(e)); } });
 onSwitch(value => {
   on = !!value;
   try { if (!on) { closeNow(); unfitKeyboard(); } syncWindow(); } catch (e) { L("switch", String(e)); }
