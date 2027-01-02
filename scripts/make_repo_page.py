@@ -74,11 +74,11 @@ a:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offs
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 li{display:flex;gap:14px;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px}
-li>div:last-child{min-width:0}
+li>div:last-child{min-width:0;flex:1}
 .tile{flex:none;width:48px;height:48px;border-radius:12px;background:#ffffff12;display:grid;place-items:center;font-weight:700;font-size:1.3rem;color:var(--accent)}
 h2{margin:0;font-size:1.05rem;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .pill{font:600 .72rem/1 "DM Sans",system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--accent);background:#ff866d29;border:1px solid #ff866d66;border-radius:999px;padding:4px 8px}
-.v{color:var(--dim);font:400 .8rem "DM Mono",ui-monospace,monospace}
+.v{color:var(--dim);font:400 .8rem "DM Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;margin-left:auto;white-space:nowrap}
 li p{margin:4px 0 0;color:var(--dim);font-size:.95rem}
 .downloads{font:400 .8rem/1.5 "DM Mono",ui-monospace,monospace;color:var(--accent)}
 .note{color:var(--dim);margin:26px 0 0;font-size:.95rem}
