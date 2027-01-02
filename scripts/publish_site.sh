@@ -52,8 +52,9 @@ flags=(-rl --checksum --chmod=D755,F644)
 for t in "${targets[@]}"; do
   mkdir -p "$t/packages"
   rsync "${flags[@]}" "$stage/packages/" "$t/packages/"
-  # The host-local request counter owns downloads.json; do not erase it on a feed publish.
-  rsync "${flags[@]}" --delay-updates --delete-after --exclude=/packages/ --exclude=/downloads.json "$stage/" "$t/"
+  # Do not delete the site's hand-authored guides/media or the host-local downloads.json.
+  # Only the packages/ directory is generator-owned and safe to prune below.
+  rsync "${flags[@]}" --delay-updates --exclude=/packages/ --exclude=/downloads.json "$stage/" "$t/"
   rsync "${flags[@]}" --delete "$stage/packages/" "$t/packages/"
   chmod 755 "$t"
 done
