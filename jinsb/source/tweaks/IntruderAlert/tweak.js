@@ -1,9 +1,9 @@
 // Intruder Alert for jinsb. Reads SBFMobileKeyBag.state.failedAttemptCount on a timer.
 // jinsb hands NSString, NSNumber, NSArray and NSDictionary results over as plain JavaScript values, so no message can be
 // chained onto them; only other objects (NSURL, NSData, a view, ...) are handles. Switch settings arrive as true/false or 1/0.
-const VERSION = "1.1.3";
-let on = true, last = -1, lastFire = 0, stopPoll = null, pollEvery = 0, maxAttempts = 0, readFailed = false, slowLogged = 0;
-const fx = { gen: 0, torch: null, player: null, session: null, prevCat: null, haptic: null, loc: null, locGen: 0, dance: [] };
+const VERSION = "1.3.1";
+let on = true, last = -1, lastFire = 0, escalated = false, streakQueued = false, criticalRetry = 0, retryAt = 0, stopPoll = null, pollEvery = 0, maxAttempts = 0, readFailed = false, slowActive = false, armedKey = "";
+const fx = { gen: 0, torch: null, player: null, session: null, prevCat: null, haptic: null, dance: [] };
 
 const bool = k => { const v = pref(k); return v === true || v === 1 || v === "true" || v === "1"; };
 // Every slider value is clamped to the range package.json declares (a test keeps the two in step): an out-of-range value
@@ -18,18 +18,78 @@ const str = k => { const v = pref(k); return v == null ? "" : String(v).trim(); 
 // included; nothing in a tweak can change that (see the docs). What this tweak writes is cleaned here: every URL becomes <url>,
 // and the pieces of the three configured URLs (token, topic, query values) are removed even when an error text quotes them
 // without the scheme.
+const urlMasks = {}, redactionPref = { failed: false };
 function secretBits() {
-  const bits = [];
+  const bits = []; let failed = false;
   for (const k of ["discord", "ntfy", "webhook"]) {
-    const u = str(k); if (!u) continue;
+    let u;
+    try { u = str(k); urlMasks[k] = u; }
+    catch (e) { failed = true; u = urlMasks[k] || ""; }
+    if (!u) continue;
     bits.push(u);
     for (const p of u.replace(/^[a-z]+:\/\/[^\/]*/i, "").split(/[\/?&=#]+/)) if (p.length >= 6 && !/^(?:webhooks|thread_id)$/i.test(p)) bits.push(p);
   }
+  if (failed && !redactionPref.failed) emit("redaction preference read FAILED; cached masks used");
+  redactionPref.failed = failed;
   return bits;
 }
-const redact = t => { let r = String(t).replace(/https?:\/\/\S*/gi, "<url>"); for (const b of secretBits()) r = r.split(b).join("[REDACTED]"); return r; };
-const say = s => log("[IntruderAlert] " + redact(s));
-const scrub = redact;
+const redact = t => {
+  let r = String(t).replace(/https?:\/\/\S*/gi, "<url>").replace(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi, "<host>");
+  for (const b of secretBits()) r = r.split(b).join("[REDACTED]");
+  return r;
+};
+// ---------- log ----------
+// Quiet by default: state changes, real events (EVENT / channels / effect results) and every error. Per-poll and per-event
+// detail goes through vsay() and shows only with the "Verbose log" setting. Outside verbose mode identical consecutive lines are
+// folded into one "(repeated xN)" note (flushed when a different line arrives, every 30 s, and when the tweak stops), a tag logs at
+// most one line per second and 20 lines per session, then periodic/stop "suppressed" notes. Errors are never hidden or rate-limited.
+// A logging failure cannot suppress security dispatch.
+const lg = { last: "", repeat: 0, repeatAt: 0, n: {}, at: {}, dropped: {}, droppedAt: 0, noted: {}, verboseReadFailed: false };
+const isError = l => /FAILED|cannot read|unavailable|could not|slow poll/i.test(l);
+const logTag = l => /^(?:v\d|disabled|disarmed|count changed)/.test(l) ? "state" : /^effect [^:(]+/.test(l) ? /^effect [^:(]+/.exec(l)[0].trim() : /^\w+/.exec(l) ? /^\w+/.exec(l)[0] : "other";
+function emit(l) { try { log(clip("[IntruderAlert] " + l, 160)); } catch (e) {} }
+function flushRepeat() { if (lg.repeat > 0) { const n = lg.repeat; lg.repeat = 0; emit("(last line repeated x" + n + ")"); lg.last = ""; } }
+function flushDropped() {
+  for (const k in lg.dropped) if (lg.dropped[k] > 0) { emit("suppressed " + lg.dropped[k] + " " + k + " lines"); lg.dropped[k] = 0; }
+  lg.droppedAt = 0;
+}
+function logFlush() {      // on stop: pending repeats and one summary of what the caps held back
+  try {
+    flushRepeat();
+    flushDropped();
+  } catch (e) {}
+}
+function say(s, verboseOnly, severity) {
+  try {
+    let verbose = false;
+    try { verbose = bool("verbose"); lg.verboseReadFailed = false; }
+    catch (e) { if (!lg.verboseReadFailed) emit("verbose setting read FAILED: bridge error (details hidden)"); lg.verboseReadFailed = true; }
+    const raw = redact(s), line = clip(raw, 160), err = severity === undefined ? isError(raw) : !!severity, t = Date.now();
+    if (verboseOnly && !verbose && !err) return;
+    if (verbose && lg.repeat > 0) flushRepeat();  // keep a quiet repeat note attached to its own line across a mode change
+    if (!verbose && !err) {
+      if (line === lg.last) { lg.repeat++; if (t - lg.repeatAt >= 30000) { flushRepeat(); lg.repeatAt = t; } return; }
+      flushRepeat();
+    } else if (!verbose) flushRepeat();
+    if (!err) {
+      const tag = logTag(line);
+      if (tag !== "state") {
+        const cap = 20, n = lg.n[tag] || 0;
+        if (n >= cap) { lg.droppedAt ||= t; lg.dropped[tag] = (lg.dropped[tag] || 0) + 1; lg.last = ""; if (!lg.noted[tag]) { lg.noted[tag] = 1; emit("suppressed further " + tag + " lines (limit " + cap + " per session)"); } return; }
+        if (lg.at[tag] !== undefined && t - lg.at[tag] < 1000) { lg.droppedAt ||= t; lg.dropped[tag] = (lg.dropped[tag] || 0) + 1; lg.last = ""; return; }
+        lg.n[tag] = n + 1; lg.at[tag] = t;
+      }
+    }
+    lg.last = line; lg.repeatAt = t;
+    emit(line);
+  } catch (e) {}
+}
+const vsay = s => say(s, true);
+// Exceptions may echo the full URL, including short tokens, or an unrelated secret. Do not log their arbitrary text.
+const scrub = e => {
+  const name = e && e.name;
+  return name === "TypeError" ? "TypeError (details hidden)" : name === "RangeError" ? "RangeError (details hidden)" : "bridge error (details hidden)";
+};
 
 // JSON with every non-ASCII character as \uXXXX so emoji survive any string bridge.
 const ascii = v => JSON.stringify(v).replace(/[\u007f-\uffff]/g, c => "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4));
@@ -96,9 +156,7 @@ function httpPost(url, body, type, headers) {
 const KINDS = {
   "failed-attempt": { title: "\uD83D\uDEA8 Wrong passcode attempt", color: 15021915 },
   "device-blocked": { title: "\u26D4 Device locked out", color: 16098851 },
-  "counter-reset": { title: "\u2705 Phone unlocked, counter reset", color: 3066993 },
-  "test": { title: "\uD83E\uDDEA Test alert", color: 3447003 },
-  "location": { title: "\uD83D\uDCCD Phone location", color: 10181046 }
+  "counter-reset": { title: "\u2705 Phone unlocked, counter reset", color: 3066993 }
 };
 function discordCard(ev, text) {
   const k = KINDS[ev.trigger] || { title: "Intruder Alert", color: 9807270 };
@@ -110,7 +168,7 @@ function discordCard(ev, text) {
       { name: "When", value: "<t:" + when + ":T>\n<t:" + when + ":R>", inline: true }],
     footer: { text: "IZIP Intruder Alert v" + VERSION + " \u00B7 " + ev.trigger } }] };
 }
-const HTTPS = /^https:\/\/[^\/\s?#]+(?:[\/?#]\S*)?$/;      // https only: the alert carries the device name and maybe the location; a URL needs a host and no spaces
+const HTTPS = /^https:\/\/[^\/\s?#]+(?:[\/?#]\S*)?$/;      // https only: alert carries the device name; URL needs a host and no spaces
 const DISCORD = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/(?:v\d+\/)?webhooks\//;
 function sendChannels(ev, text) {
   const out = [];
@@ -123,13 +181,15 @@ function sendChannels(ev, text) {
   if (bool("clipboard")) {
     try { cls("UIPasteboard").generalPasteboard().setString_(text); out.push("clipboard set"); } catch (e) { out.push("clipboard FAILED: " + scrub(e)); }
   }
-  return out;
+  // queued: a network task was created and resumed. With no network channel configured nothing can fail, so it counts as handled.
+  const networkQueued = out.some(s => /^(discord|ntfy|webhook) queued \(/.test(s));
+  return { status: out, networkQueued, handled: networkQueued || !out.some(s => /^(discord|ntfy|webhook) /.test(s)) };
 }
 
 // ---------- effects ----------
 function haptic() {
   const g = cls("UINotificationFeedbackGenerator").new(); fx.haptic = g; g.prepare();
-  for (let i = 0; i < 3; i++) after(i * 0.4, () => { if (on) try { g.notificationOccurred_(2); } catch (e) {} });
+  for (let i = 0; i < 3; i++) after(i * 0.4, () => { if (on) try { g.notificationOccurred_(2); } catch (e) { say("haptic pulse FAILED: " + scrub(e), false, true); } });
   return "3 error pulses queued (feel it to confirm)";
 }
 // setTorchMode: raises an Objective-C exception when the device is not locked, so the lock result is checked first.
@@ -151,28 +211,33 @@ function torch(secs) {
   if (!dev.hasTorch()) return "device reports no torch";
   if (!dev.isTorchAvailable() || !dev.isTorchModeSupported_(1)) return "torch is not available right now";
   torchOff(); fx.torch = dev; const gen = ++fx.gen;
-  if (!torchSet(dev, 1)) { torchOff(); return "could not turn the torch on (read-back mismatch)"; }
+  try { if (!torchSet(dev, 1)) { torchOff(); return "could not turn the torch on (read-back mismatch)"; } }
+  catch (e) { torchOff(); throw e; }
   const n = Math.max(1, Math.round(secs / 0.3)); let i = 0;
-  const stop = every(0.3, () => {
-    if (fx.gen !== gen) { stop(); return; }
-    i++;
-    try { torchSet(dev, i % 2 === 0 ? 1 : 0); } catch (e) {}
-    if (i >= n) { stop(); after(0.4, () => { if (fx.gen === gen) torchOff(); }); }
-  });
+  let stop;
+  try {
+    stop = every(0.3, () => {
+      if (fx.gen !== gen) { stop(); return; }
+      i++;
+      try { torchSet(dev, i % 2 === 0 ? 1 : 0); } catch (e) { say("torch blink FAILED: " + scrub(e), false, true); stop(); torchOff(); return; }
+      if (i >= n) { stop(); try { after(0.4, () => { if (fx.gen === gen) torchOff(); }); } catch (e) { say("torch stop timer FAILED: " + scrub(e), false, true); torchOff(); } }
+    });
+  } catch (e) { torchOff(); throw e; }
   return "torch confirmed on (read back), blinking for " + secs + "s";
 }
 function alarmStop() {
-  try { if (fx.player) { fx.player.stop(); } } catch (e) {}
-  fx.player = null;
-  try { if (fx.session && fx.prevCat) fx.session.setCategory_error_(fx.prevCat, 0); } catch (e) {}
+  try { if (fx.player) { fx.player.stop(); } } catch (e) { say("alarm stop FAILED: " + scrub(e), false, true); }
+  fx.player = null; fx.playerKind = null;
+  try { if (fx.session && fx.prevCat) fx.session.setCategory_error_(fx.prevCat, 0); } catch (e) { say("audio category restore FAILED: " + scrub(e), false, true); }
   fx.session = null; fx.prevCat = null;
 }
-function alarm(secs, override, file) {
+const ALARM_PATHS = { "System alarm": "/System/Library/Audio/UISounds/alarm.caf", "Low power tone": "/System/Library/Audio/UISounds/low_power.caf", "Text tone": "/System/Library/Audio/UISounds/sms-received1.caf" };
+function alarm(secs, override, kind) {
   alarmStop();
-  const fm = cls("NSFileManager").defaultManager();
-  const paths = [file, "/System/Library/Audio/UISounds/alarm.caf", "/System/Library/Audio/UISounds/low_power.caf", "/System/Library/Audio/UISounds/sms-received1.caf"].filter(Boolean);
-  const path = paths.find(p => fm.fileExistsAtPath_(p));
-  if (!path) return "no alarm sound file found";
+  const selected = str("alarmSound") || "System alarm";
+  if (!Object.prototype.hasOwnProperty.call(ALARM_PATHS, selected)) return "unknown alarm selection";
+  const path = ALARM_PATHS[selected];
+  if (!cls("NSFileManager").defaultManager().fileExistsAtPath_(path)) return "selected sound unavailable: " + selected;
   let note = "silent override off";
   if (override) {
     const S = need("AVAudioSession", "AVFAudio");
@@ -190,38 +255,39 @@ function alarm(secs, override, file) {
     }
   }
   const bail = msg => { alarmStop(); return msg + "; " + note; };      // puts the audio category back
-  const P = need("AVAudioPlayer", "AVFAudio");
-  if (!P) return bail("AVAudioPlayer class missing");
-  const p = P.alloc().initWithContentsOfURL_error_(cls("NSURL").fileURLWithPath_(path), 0);
-  if (!p) return bail("AVAudioPlayer could not open " + path);
-  p.setNumberOfLoops_(999); p.setVolume_(1.0); p.prepareToPlay();
-  if (!p.play()) return bail("AVAudioPlayer refused to play " + path);
-  fx.player = p;
-  after(secs, () => { if (fx.player === p) alarmStop(); });
-  return "playing " + path + " for " + secs + "s; " + note + " (media volume still applies)";
+  // Everything after the audio session was changed runs under one rollback guard (class lookup, allocation, init, playback, timer).
+  try {
+    const P = need("AVAudioPlayer", "AVFAudio");
+    if (!P) return bail("AVAudioPlayer class missing");
+    const p = P.alloc().initWithContentsOfURL_error_(cls("NSURL").fileURLWithPath_(path), 0);
+    if (!p) return bail("AVAudioPlayer could not open " + path);
+    // A timer is best-effort in a script runtime. Bound the player itself too, even if callbacks disappear.
+    let duration = 0;
+    try { duration = Number(p.duration()); } catch (e) {}
+    if (!isFinite(duration) || duration <= 0 || duration > secs) return bail("alarm sound duration exceeds limit or is unknown");
+    fx.player = p;
+    p.setNumberOfLoops_(Math.min(60, Math.max(0, Math.floor(secs / duration) - 1)));      // floor: native playback never exceeds alarmSeconds
+    p.setVolume_(1.0); p.prepareToPlay();
+    if (!p.play()) return bail("AVAudioPlayer refused to play " + path);
+    fx.playerKind = kind || "intrusion";
+    after(secs, () => { if (fx.player === p) alarmStop(); });
+    return "playing " + path + " for " + secs + "s; " + note + " (media volume still applies)";
+  } catch (e) { alarmStop(); throw e; }
 }
 
 // The keypad digits jump around: a Core Animation shake on each digit button (presentation only, it removes itself).
-// views() matches by isKindOfClass, so the class name is asked for directly; the filtered UIControl scan is the fallback.
+// Only known, device-observed digit buttons are allowed. Never animate a broad UIControl/passcode match.
 // SBGlassPasscodeNumberPadButton is the class seen on the iOS 27.0.1 device (1.1.0 log); the others are older/other layouts.
 const PAD_BUTTONS = ["SBGlassPasscodeNumberPadButton", "TPNumberPadButton", "SBUIPasscodeNumberPadButton"];
 function padButtons() {
-  const name = v => String(v.class());
   for (const c of PAD_BUTTONS) { const l = views(c); if (l.length) return { list: l, what: "digit buttons" }; }
-  const controls = views("UIControl");
-  let list = controls.filter(v => /NumberPad.*Button/i.test(name(v)));
-  if (list.length) return { list, what: "digit buttons" };
-  list = controls.filter(v => /NumberPad|Passcode.*Button/i.test(name(v)));
-  if (list.length) return { list, what: "keypad controls" };
-  const seen = {};
-  for (const v of views("UIView")) { const n = name(v); if (/Passcode|NumberPad|Keypad/i.test(n)) seen[n] = (seen[n] || 0) + 1; }
-  return { list: [], seen };
+  return { list: [] };
 }
 const DANCE_KEYS = ["ia.x", "ia.y", "ia.r"];
-function danceStop() { const l = fx.dance; fx.dance = []; for (const layer of l) for (const k of DANCE_KEYS) { try { layer.removeAnimationForKey_(k); } catch (e) {} } }
+function danceStop() { const l = fx.dance; fx.dance = []; for (const layer of l) for (const k of DANCE_KEYS) { try { layer.removeAnimationForKey_(k); } catch (e) { say("dance cleanup FAILED: " + scrub(e), false, true); } } }
 function dance(secs) {
   const found = padButtons(), list = found.list;
-  if (!list.length) return "no keypad buttons on screen (the keypad must be showing). Passcode-related views: " + (JSON.stringify(found.seen) || "{}");
+  if (!list.length) return "no keypad buttons on screen (the keypad must be showing)";
   const wave = (amp, n) => { const a = []; for (let i = 0; i < n; i++) a.push(Math.round((Math.random() * 2 - 1) * amp * 10) / 10); a.push(0); return a; };
   const K = need("CAKeyframeAnimation", "QuartzCore");
   const add = (layer, path, values, dur, rep, key) => {
@@ -232,106 +298,94 @@ function dance(secs) {
   for (const v of list) {
     const dur = 0.5 + Math.random() * 0.4, rep = Math.max(1, Math.round(secs / dur)), layer = v.layer();
     fx.dance.push(layer);
-    add(layer, "transform.translation.x", wave(26, 8), dur, rep, "ia.x");
-    add(layer, "transform.translation.y", wave(26, 8), dur * 1.15, rep, "ia.y");
-    add(layer, "transform.rotation.z", wave(0.6, 6), dur * 0.9, rep, "ia.r");
+    add(layer, "transform.translation.x", wave(8, 8), dur, rep, "ia.x");
+    add(layer, "transform.translation.y", wave(8, 8), dur * 1.15, rep, "ia.y");
+    add(layer, "transform.rotation.z", wave(0.1, 6), dur * 0.9, rep, "ia.r");
   }
   return "animated " + list.length + " " + found.what + " for " + secs + "s (" + String(list[0].class()) + ")";
 }
 
-// Location: CLLocationManager in SpringBoard. The read has no delegate, so it asks for updates and reads .location.
-// A manager keeps its last known location, so a fix older than a minute is not a fix (NaN = the age could not be read: accepted).
-function fixAge(l) {
-  try { const t = l.timestamp(), ms = t instanceof Date ? t.getTime() : t && typeof t.timeIntervalSince1970 === "function" ? Number(t.timeIntervalSince1970()) * 1000 : NaN; return isFinite(ms) ? Date.now() - ms : NaN; } catch (e) { return NaN; }
+function tryFx(name, f) {
+  try {
+    const result = f();
+    // Classify by the effect's known success contract, not by user-controlled message text.
+    const ok = name === "haptic" ? result.startsWith("3 error pulses queued") : name === "torch" ? result.startsWith("torch confirmed on") :
+      name === "dance" ? result.startsWith("animated ") || result.startsWith("no keypad buttons on screen") :
+      result.startsWith("playing ") && !result.includes("silent override FAILED") && !result.includes("silent override unavailable");
+    say("effect " + name + ": " + result, false, !ok);
+  } catch (e) { say("effect " + name + " FAILED: " + scrub(e), false, true); }
 }
-function locRead() {
-  const mgr = fx.loc, l = mgr && mgr.location();
-  if (!l) return null;
-  const c = l.coordinate(), acc = Number(l.horizontalAccuracy());      // a struct arrives as [latitude, longitude]
-  if (!c || !isFinite(c[0]) || !isFinite(c[1]) || (c[0] === 0 && c[1] === 0) || acc < 0 || fixAge(l) > 60000) return null;      // accuracy < 0: CoreLocation says the fix is invalid
-  return { lat: c[0], lon: c[1], accuracy: acc };
-}
-// authorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 always, 4 when in use. The device log of 1.1.0 showed 0 for
-// SpringBoard's own manager, so an unauthorized manager gets two extra tries, each logged so the next log says which one works
-// (neither is verified from source): requestWhenInUseAuthorization, then a manager acting for another bundle.
-const EFFECTIVE_BUNDLE = "com.apple.Maps";
-const authOf = m => { try { return Number(m.authorizationStatus()); } catch (e) { return -1; } };
-const authorized = s => s === 3 || s === 4;
-function locStart() {
-  const L = need("CLLocationManager", "CoreLocation");
-  if (!L) return "CLLocationManager missing";
-  locStop(); fx.loc = L.new(); ++fx.locGen;      // a new manager per lookup (no cached old fix); a newer lookup replaces a pending one
-  let st = authOf(fx.loc); const steps = ["authorization " + st];
-  if (!authorized(st)) {
-    try { fx.loc.requestWhenInUseAuthorization(); st = authOf(fx.loc); steps.push("requestWhenInUseAuthorization -> " + st); } catch (e) { steps.push("request failed: " + scrub(e)); }
-  }
-  if (!authorized(st)) {
-    try {
-      const m = L.alloc().initWithEffectiveBundleIdentifier_(EFFECTIVE_BUNDLE), s2 = m ? authOf(m) : -1;
-      steps.push("manager for " + EFFECTIVE_BUNDLE + " -> " + s2);
-      if (m && authorized(s2)) { locStop(); fx.loc = m; st = s2; }
-    } catch (e) { steps.push("effective bundle failed: " + scrub(e)); }
-  }
-  fx.loc.startUpdatingLocation();
-  return "updating (" + steps.join("; ") + ")";
-}
-function locStop() { try { if (fx.loc) fx.loc.stopUpdatingLocation(); } catch (e) {} fx.loc = null; }
-function locFollowUp(ev, tries, gen) {
-  if (gen !== fx.locGen || !on) return;      // superseded by a newer lookup, or the tweak was switched off
-  const r = locRead();
-  if (r) {
-    locStop();
-    const ll = r.lat + "," + r.lon;
-    const text = "Location: https://maps.google.com/?q=" + ll + " (accuracy " + Math.round(r.accuracy) + " m)";
-    say("location fix " + r.lat.toFixed(2) + "," + r.lon.toFixed(2) + " +-" + Math.round(r.accuracy) + "m");      // the log keeps about 1 km, the channels get the exact point
-    say("location channels: " + (sendChannels(Object.assign({}, ev, { trigger: "location" }), text).join(", ") || "none configured"));
-  } else if (tries > 0) after(4, () => locFollowUp(ev, tries - 1, gen));
-  else { const st = fx.loc ? authOf(fx.loc) : -1; locStop(); say("location: no fix after 12s (authorization " + st + (authorized(st) ? ", so no signal yet" : ", not authorized") + ")"); }
-}
-function tryFx(name, f) { try { say("effect " + name + ": " + f()); } catch (e) { say("effect " + name + " FAILED: " + scrub(e)); } }
 
 // ---------- engine ----------
-function fire(trigger, count, max, blocked) {
-  const t0 = Date.now(), cool = num("cooldown", 30) * 1000, test = trigger === "test", reset = trigger === "counter-reset";
-  // The cooldown only rate-limits what is SENT (channels, location). Local reactions happen on every wrong attempt from their threshold on.
-  const local = n => test || (!reset && count >= n);
+function fire(trigger, count, max, blocked, retry) {
+  const t0 = Date.now(), cool = num("cooldown", 30) * 1000, reset = trigger === "counter-reset";
+  // The cooldown only rate-limits network channels. Local reactions happen on every wrong attempt from their threshold on.
+  const local = n => !reset && count >= n;
   const since = t0 - lastFire;      // negative when the clock was set back: treated as elapsed, or alerts would stop until it catches up
-  const alert = test || reset || (count >= num("alertAfter", 1) && (since < 0 || since >= cool || count === num("alertAfter", 1)));
-  const react = local(num("reactAfter", 1)), sound = local(num("alarmAfter", 3));
-  if (!reset && !test) {      // an enabled effect that does not run says why
-    const skipped = (name, isDue, n) => { if (bool(name) && !isDue) say("effect " + name + " skipped: " + "waits for attempt " + n + " (now " + count + ")"); };
+  const threshold = num("alertAfter", 1);
+  const firstEscalation = count >= Math.max(3, threshold) && !escalated;
+  const alert = reset || (count >= threshold && (since < 0 || since >= cool || count === threshold || firstEscalation));
+  const react = !retry && local(num("reactAfter", 1)), sound = !retry && local(num("alarmAfter", 3));
+  if (!reset) {      // an enabled effect that does not run says why
+    const skipped = (name, isDue, n) => { if (bool(name) && !isDue) vsay("effect " + name + " skipped: " + "waits for attempt " + n + " (now " + count + ")"); };
     skipped("haptic", react, num("reactAfter", 1)); skipped("torch", react, num("reactAfter", 1)); skipped("dance", react, num("reactAfter", 1)); skipped("alarm", sound, num("alarmAfter", 3));
-    if (count >= num("alertAfter", 1) && !alert) say("channels skipped: cooldown (" + num("cooldown", 30) + " s)");
+    if (count >= num("alertAfter", 1) && !alert) vsay("channels skipped: cooldown (" + num("cooldown", 30) + " s)");
   }
-  if (!alert && !react && !sound) { say((count >= num("alertAfter", 1) ? "suppressed by cooldown" : "no threshold reached") + " (count " + count + ")"); return; }
-  if (alert) lastFire = t0;
+  if (!alert && !react && !sound) { vsay((count >= num("alertAfter", 1) ? "suppressed by cooldown" : "no threshold reached") + " (count " + count + ")"); return false; }
   const ev = Object.assign({ app: "IZIP Intruder Alert", version: VERSION, time: new Date(t0).toISOString(), trigger: blocked ? "device-blocked" : trigger,
     failedAttemptCount: count, maxAttempts: max, permanentlyBlocked: !!blocked }, info());
   const text = render(str("template") || "{deviceName}: {failedAttemptCount} wrong passcode attempt(s) at {time}", ev);
-  say("EVENT " + ev.trigger + " count " + count + ": " + text);
-  if (alert) say("channels: " + (sendChannels(ev, text).join(", ") || "none configured"));
-  if (!reset && alert && bool("location")) tryFx("location", () => { const s = locStart(); if (fx.loc) { const gen = fx.locGen; after(4, () => locFollowUp(ev, 2, gen)); } return s; });
+  say("EVENT " + ev.trigger + " count " + count, false, false);      // template text goes to channels, never the log
+  let handled = false, networkQueued = false;
+  if (alert) {
+    try {
+      const result = sendChannels(ev, text); handled = result.handled; networkQueued = result.networkQueued;
+      const ordinary = result.status.filter(s => !/ FAILED:/.test(s));
+      if (ordinary.length || !result.status.length) say("channels: " + (ordinary.join(", ") || "none configured"), false, false);
+      for (const failure of result.status.filter(s => / FAILED:/.test(s))) say("channels: " + failure, false, true);
+    }
+    catch (e) { say("channels FAILED: " + scrub(e), false, true); }
+    if (handled) {
+      lastFire = t0;
+      if (networkQueued && !reset) streakQueued = true;
+      if (firstEscalation && !reset) { escalated = true; criticalRetry = 0; }
+    } else if (firstEscalation && !reset) { criticalRetry = Math.min(3, criticalRetry + 1); retryAt = t0 + 10000; }
+  }
   if (!reset) {
     if (react && bool("haptic")) tryFx("haptic", haptic);
     if (react && bool("torch")) tryFx("torch", () => torch(num("torchSeconds", 3)));
     if (react && bool("dance")) tryFx("dance", () => dance(num("danceSeconds", 2)));
-    if (sound && bool("alarm")) tryFx("alarm", () => alarm(num("alarmSeconds", 10), bool("override"), str("alarmFile")));
+    if (sound && bool("alarm")) tryFx("alarm", () => alarm(num("alarmSeconds", 10), bool("override")));
   }
+  return true;  // the EVENT line already reports the changed count
 }
 // One poll is three messages: keybag, its state, the count. The rest is read only when an event fires (or once at arming).
 const keybag = () => { const k = cls("SBFMobileKeyBag"); return k && k.sharedInstance(); };
 const readCount = () => Number(keybag().state().failedAttemptCount());
-function readBlocked() { try { return !!keybag().state().permanentlyBlocked(); } catch (e) { return false; } }
+function readBlocked() { try { return !!keybag().state().permanentlyBlocked(); } catch (e) { say("blocked-state read FAILED: " + scrub(e), false, true); return false; } }
 function poll() {
   if (!on) return;
+  if (lg.repeat > 0 && Date.now() - lg.repeatAt >= 30000) flushRepeat();      // quiet polls can retire a pending repeat note
+  if (lg.droppedAt && Date.now() - lg.droppedAt >= 30000) flushDropped();      // report capped/rate-dropped counts while still armed
   const t = Date.now(); let c;
-  try { c = readCount(); readFailed = false; } catch (e) { if (!readFailed) { readFailed = true; say("poll cannot read the count: " + scrub(e)); } return; }
-  if (Date.now() - t > 100 && slowLogged++ < 3) say("slow poll: " + (Date.now() - t) + " ms");
+  try { c = readCount(); } catch (e) { if (!readFailed) { readFailed = true; say("poll cannot read the count: " + scrub(e), false, true); } return; }
+  if (!isFinite(c)) { if (!readFailed) { readFailed = true; say("poll cannot read the count: non-finite count", false, true); } return; }
+  readFailed = false;
+  const latency = Date.now() - t;
+  if (latency > 100) { if (!slowActive) say("slow poll: " + latency + " ms", false, true); slowActive = true; }
+  else slowActive = false;
   if (!isFinite(c)) return;
   const was = last; last = c;      // before firing: an error in fire() must not make the same attempt fire again
+  if (c !== was) vsay("poll: count " + was + " -> " + c);
+  const wasQueued = streakQueued;
+  // The zero can occur between polls (or while the read fails). A lower nonzero count is also a new streak.
+  if ((c === 0 && was !== 0) || (was >= 0 && c < was)) { escalated = false; criticalRetry = 0; streakQueued = false; }
   if (was < 0) return;
-  if (c > was) fire("failed-attempt", c, maxAttempts, readBlocked());
-  else if (c === 0 && was >= num("alertAfter", 1) && bool("resetAlert")) fire("counter-reset", 0, maxAttempts, false);
+  if (c > was || (c > 0 && c < was)) { if (!fire("failed-attempt", c, maxAttempts, readBlocked())) say("count changed " + was + " -> " + c, false, false); }
+  else if (c === 0 && was >= num("alertAfter", 1) && wasQueued && bool("resetAlert")) fire("counter-reset", 0, maxAttempts, false);
+  else if (c === 0 && was > 0) say("count changed " + was + " -> 0", false, false);
+  else if (c === was && c >= Math.max(3, num("alertAfter", 1)) && criticalRetry > 0 && criticalRetry < 3 && Date.now() >= retryAt)
+    fire("failed-attempt", c, maxAttempts, readBlocked(), true);
 }
 function schedule() {
   const s = bool("dance") ? 0.4 : 1;      // the dance needs the keypad to react quickly
@@ -341,15 +395,24 @@ function schedule() {
 }
 function start() {
   if (stopPoll) { stopPoll(); stopPoll = null; }
-  on = true; last = -1; readFailed = false;
-  try { last = readCount(); } catch (e) { say("detector unavailable, will keep trying: " + scrub(e)); }
-  try { maxAttempts = Number(keybag().maxUnlockAttempts()) || 0; } catch (e) { maxAttempts = 0; }
-  if (last >= 0) say("v" + VERSION + " armed; count " + last + (maxAttempts ? " of " + maxAttempts : ""));
+  const previous = last;      // preserve the last observed count across a disabled interval
+  on = true; last = -1; readFailed = false; let readAtStart = false;
+  try { last = readCount(); readAtStart = true; if (!isFinite(last)) { readFailed = true; say("detector unavailable: non-finite count", false, true); } } catch (e) { last = previous; say("detector unavailable, will keep trying: " + scrub(e)); }
+  if (last === 0 || (previous >= 0 && last >= 0 && last < previous)) { escalated = false; criticalRetry = 0; streakQueued = false; }
+  try { maxAttempts = Number(keybag().maxUnlockAttempts()) || 0; } catch (e) { maxAttempts = 0; say("max-attempts read FAILED: " + scrub(e), false, true); }
+  if (readAtStart && last >= 0) {
+    const key = VERSION + "/" + last + "/" + maxAttempts, line = "v" + VERSION + " armed; count " + last + (maxAttempts ? " of " + maxAttempts : "");
+    if (key !== armedKey) { armedKey = key; say(line); } else vsay("re-apply: " + line);      // unchanged re-apply is bounded diagnostic detail, not a state change
+  }
   schedule();
 }
-// Switching off puts everything back: poll stopped, torch off (read back), alarm stopped and the audio category restored, keypad
-// animations removed, location updates stopped and the pending location message cancelled, queued haptic pulses dropped (on = false).
-function halt() { on = false; if (stopPoll) { stopPoll(); stopPoll = null; } torchOff(); alarmStop(); danceStop(); fx.locGen++; locStop(); }
+// Switching off puts everything back: poll stopped, torch off, alarm stopped and audio category restored, keypad
+// animations removed and queued haptic pulses dropped (on = false).
+function halt() {
+  const armed = !!stopPoll; on = false; if (stopPoll) { stopPoll(); stopPoll = null; } torchOff(); alarmStop(); danceStop();
+  if (armed) { say("disarmed (switched off)"); armedKey = ""; }
+  logFlush();
+}
 
 // Link buttons: a switch in Settings works as a button. Turning it on opens the link; the switch is put back off where jinsb allows it.
 const LINKS = { openSite: "https://isaaczipperstein.com/", openX: "https://x.com/AplAddict" };
@@ -363,13 +426,22 @@ function openLinks() {
       const url = cls("NSURL").URLWithString_(LINKS[key]);
       if (url) cls("UIApplication").sharedApplication().openURL_options_completionHandler_(url, {}, null);
       if (typeof setPref === "function") { linkSeen[key] = false; setPref(key, false); }
-    } catch (e) { say("link", String(e)); }
+    } catch (e) { say("link FAILED: " + scrub(e)); }
   }
 }
 
-onSwitch(s => { s ? (bool("enabled") && start()) : halt(); });
-onPrefs(() => { openLinks(); if (!bool("enabled")) halt(); else if (!stopPoll) start(); else schedule(); });      // a setting change keeps the baseline count
-if (bool("enabled")) {
-  start();
-  if (bool("test")) fire("test", Math.max(last, 0), maxAttempts, false);
-} else say("disabled in settings; nothing armed");
+let tweakSwitchOn = true, previewWas = bool("testAlarm"), previewSound = str("alarmSound");
+function settingsChanged() {
+  openLinks();
+  if (!tweakSwitchOn || !bool("enabled")) halt(); else if (!stopPoll) start(); else schedule();
+  const now = bool("testAlarm"), selected = str("alarmSound");
+  if (now && (!previewWas || selected !== previewSound) && on && bool("enabled")) {
+    const label = Object.prototype.hasOwnProperty.call(ALARM_PATHS, selected) ? selected : "invalid selection";
+    tryFx("alarm preview (" + label + ")", () => alarm(num("alarmSeconds", 10), bool("override"), "preview"));
+  }
+  else if (!now && previewWas && fx.playerKind === "preview") alarmStop();
+  previewWas = now; previewSound = selected;
+}
+onSwitch(s => { tweakSwitchOn = !!s; if (tweakSwitchOn) { previewWas = bool("testAlarm"); previewSound = str("alarmSound"); if (bool("enabled")) start(); } else halt(); });
+onPrefs(settingsChanged);     // a setting change keeps the baseline count
+if (bool("enabled")) start(); else say("disabled in settings; nothing armed");

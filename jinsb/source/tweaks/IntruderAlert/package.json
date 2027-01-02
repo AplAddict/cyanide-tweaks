@@ -1,22 +1,16 @@
 {
   "id": "izip.intruder-alert",
   "name": "Intruder Alert (Beta)",
-  "version": "1.1.3",
+  "version": "1.3.1",
   "author": "IZIP (AplAddict)",
   "section": "Security",
-  "description": "Beta. Alerts you (Discord, ntfy, webhook, alarm, flashlight, haptic, dancing keypad, location) when someone enters a wrong passcode.",
+  "description": "Beta. Wrong-passcode alerts via Discord, ntfy, webhook, alarm, flashlight, haptic, and dancing keypad.",
   "prefs": [
     {
       "key": "enabled",
       "title": "Enabled",
       "kind": "switch",
       "default": true
-    },
-    {
-      "key": "test",
-      "title": "Test alert when the tweak starts",
-      "kind": "switch",
-      "default": false
     },
     {
       "key": "template",
@@ -124,16 +118,21 @@
       "default": true
     },
     {
-      "key": "alarmFile",
-      "title": "Alarm file path (blank = system alarm)",
-      "kind": "text",
-      "default": ""
+      "key": "alarmSound",
+      "title": "Alarm sound",
+      "kind": "choice",
+      "default": "System alarm",
+      "options": ["System alarm", "Low power tone", "Text tone"]
     },
     {
-      "key": "location",
-      "title": "Send phone location (experimental)",
+      "key": "testAlarm",
+      "title": "Play selected alarm now (turn off, then on to replay)",
       "kind": "switch",
       "default": false
+    },
+    {
+      "kind": "note",
+      "title": "The alarm preview plays when switched on, and replays if the sound choice changes while on. It sends no network alert and does not change the wrong-attempt counter. Turn the preview switch off to stop preview playback. The selected sound must exist on this phone."
     },
     {
       "key": "clipboard",
@@ -160,8 +159,14 @@
       "default": ""
     },
     {
+      "key": "verbose",
+      "title": "Verbose log (every re-arm, skipped effect and count change; default off)",
+      "kind": "switch",
+      "default": false
+    },
+    {
       "kind": "note",
-      "title": "A channel is on when its https URL is filled in. An alert is queued, not confirmed: there is no reply check and no retry. The cooldown limits only what is sent; haptic, flashlight, keypad and alarm react to every wrong attempt from their own threshold."
+      "title": "A channel is on when its https URL is filled in. A queued alert is not confirmed delivered. Critical synchronous queue failures can retry twice; asynchronous failures are not retried. Cooldown limits only network alerts; local reactions use their own thresholds."
     },
     {
       "kind": "note",
@@ -185,7 +190,7 @@
     },
     {
       "kind": "note",
-      "title": "The two switches above are buttons: flip one and the link opens, then it switches itself off. By IZIP (AplAddict)."
+      "title": "The two switches above open links when turned on. Turn one off before replaying it; this jinsb version cannot automatically reset it. By IZIP (AplAddict)."
     }
   ]
 }
