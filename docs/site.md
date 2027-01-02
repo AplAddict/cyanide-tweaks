@@ -31,6 +31,15 @@ python3 scripts/make_repo_page.py jinsb/repo.json <out folder>
 
 ## Publishing
 
+### Package download counts
+
+The site displays successful origin package requests made by the `jinsb/` client, not unique devices, installations or active tweaks. It excludes web visitors, bots, curl, development-feed requests, errors, Cloudflare cache hits, and old GitHub raw source URLs. Counts are cumulative from the first local container log available at setup; older history is unavailable. A 0 means no matching request observed in that window. A missing or invalid `downloads.json` displays “Download count unavailable,” never a fabricated 0.
+
+`scripts/count_package_downloads.py` reads Docker's `portfolio-static` JSON log incrementally, storing only cumulative per-package totals, a byte offset and first-observed time in `/var/lib/izip-repo/downloads-state.json`. It publishes `/srv/appdata/portfolio/repo/dist/jinsb/downloads.json` atomically. No IP, device ID, UA or raw request line is persisted by this script. Restrict state to root; `downloads.json` is public. Run as root every five minutes with `flock` (or an equivalent timer); on a Docker log rotation/recreation the new file is read from the beginning, retaining totals. If the job is stopped for longer than the rotated logs survive, some requests are lost; don't present totals as exhaustive.
+
+`scripts/publish_site.sh` preserves the independently generated `downloads.json` in both output trees. A full portfolio Vite build may replace `dist`; rerun the counter after any such build. Keep the public stats file out of `public/jinsb` and Git: it is a live observation, not source.
+
+
 ```
 sudo scripts/publish_site.sh          # live
 SITE=/tmp/scratch scripts/publish_site.sh   # test into a scratch folder (has public/ and dist/)

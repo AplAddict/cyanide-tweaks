@@ -52,7 +52,8 @@ flags=(-rl --checksum --chmod=D755,F644)
 for t in "${targets[@]}"; do
   mkdir -p "$t/packages"
   rsync "${flags[@]}" "$stage/packages/" "$t/packages/"
-  rsync "${flags[@]}" --delay-updates --delete-after --exclude=/packages/ "$stage/" "$t/"
+  # The host-local request counter owns downloads.json; do not erase it on a feed publish.
+  rsync "${flags[@]}" --delay-updates --delete-after --exclude=/packages/ --exclude=/downloads.json "$stage/" "$t/"
   rsync "${flags[@]}" --delete "$stage/packages/" "$t/packages/"
   chmod 755 "$t"
 done
