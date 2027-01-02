@@ -1,36 +1,38 @@
-// Camera Pop 0.6.1 for jinsb, iOS 27 (iPhones with Camera Control). Tested by hand on an iPhone18,2 with iOS 27.0.1 up to 0.2.0; the click menu (0.3.0+) is new.
+// Camera Pop 0.6.1 for jinsb, iOS 27 (iPhones with Camera Control), developed on an iPhone18,2 with iOS 27.0.1.
 //
-// Camera Control replaces PullOver's always-visible handle. Default ("Clicks"): double click it and your recent apps (or
-// favorites) pop out at the right edge; each single click moves the highlight on; hold a click to open the highlighted app
-// as a PullOver-style overlay; double click again to close the menu. Nothing is on screen until the menu opens.
+// Camera Control replaces PullOver's always-visible handle: double click it and your recent apps (or favorites) pop out at the
+// right edge; each single click moves the highlight on; hold a click to open the highlighted app as a PullOver-style overlay;
+// double click again to close the menu. Optionally the same menu comes out where you hold at the edge of the screen and pull
+// inward. Nothing is on screen until then.
 //
 // Credits. Adapted from PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), which is based on PullOver by c1d3r (Will
 // Smillie). Both are GPL-3.0, and so is this file (see LICENSE next to it). Taken from PullOver Pro, with changes: the app
 // hosting (scene, presenter, keyboard), the window and slide-in panel, the recent/favorite app lookup, the close rules and
 // the SBCaptureHardwareButton recognizer-target trick.
 //
-// New here: the Camera Control click menu and the popup.
+// New here: the Camera Control click menu, the popup and the edge hold.
 //
-// What is known and what is not: docs/camera-pop.md. The tweak logs one line at start and errors only; every line starts
-// with "[CameraPop]".
+// What is confirmed on a phone and what is not: docs/camera-pop.md. The tweak logs one line at start, its errors, and one line
+// per hold at a screen edge; every line starts with "[CameraPop]".
 
 const VERSION = "0.6.1";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
-const EDGE_W = 48, EDGE_TOP = 0.05, EDGE_BOTTOM = 0.95, PULL = 36;   // the strip at each side that takes the hold (width; top and bottom as fractions of the height), and how far inward a hold is pulled to bring the menu out
+const EDGE_W = 48, EDGE_TOP = 0.05, EDGE_BOTTOM = 0.95, PULL = 36, STEP = 3;   // the strip at each side that takes the hold (width; top and bottom as fractions of the height), how far inward a hold is pulled to bring the menu out, and the movement under which a finger is not looked at again
 const POP_Y = 0.66, MENU_SECONDS = 20;      // where the popup sits (fraction of the height), and how long an idle menu stays
 const TARGET = "SBCaptureHardwareButton", ACTION = "_captureButtonGestureRecognizerAction:";
 const BACKDROP = "camerapop-backdrop", ICON_TAP = "camerapop-icon:", EDGE = "camerapop-edge:";      // name of our own recognizer; every other recognizer is iOS's Camera Control
 
 const bool = k => { const v = pref(k); return v === true || v === 1 || v === "true" || v === "1"; };
-const num = (k, d) => { const v = Number(pref(k)); return isFinite(v) && pref(k) !== "" && pref(k) != null ? v : d; };
+// A setting that is missing or not a number is its default; every number stays inside the range of its slider.
+const num = (k, d, low, high) => { const v = pref(k), n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN; return clamp(isFinite(n) ? n : d, low, high); };
+const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 const L = (...a) => log("[CameraPop] " + a.map(x => String(x)).join(" "));
 const shared = (name, accessor) => { const c = cls(name); return has(c, accessor || "sharedInstance") ? c.call(accessor || "sharedInstance") : null; };
 const has = (obj, sel) => !!obj && !!obj.call("respondsToSelector:", sel);
 const make = name => cls(name).alloc();
 const color = name => cls("UIColor").call(name);
-const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 function each(list, fn) {
   if (Array.isArray(list)) list.forEach(fn);
   else if (list) for (let i = 0, n = list.count(); i < n; i++) fn(list.call("objectAtIndex:", i));
@@ -41,10 +43,10 @@ let W = 0, H = 0;
 let pinned = null, frontApp = null, frontKnown = false;   // frontApp: null on the Home Screen
 let open = false, closing = false, landscape = false, on = true;
 let pop = null;                             // the popup: { view, tag, label, rows, apps, index, y, side, tagX }
-let edge = null;                            // a hold at the edge of the screen: { side, x0, done }
+let edge = null;                            // a hold at the edge of the screen while the finger is down: { side, x0, lx, ly, done, view }
+const fading = new Set();                   // popups that are fading out
 let hosted = null;                          // { app, view, presenter, scene, forward, keyboard }
 let openId = 0, made = 0;
-// One Camera Control press. id changes at the end of each press so that timers of an earlier one do nothing.
 
 // The block-based animation methods can't be used from a script.
 function animate(seconds, curve, change) {
@@ -225,8 +227,10 @@ function edgeSides() { const v = pref("edge"); return v === "Right" ? ["R"] : v 
 // The strips at the edges take touches, so they are there only when the setting asks for them and nothing makes us step aside.
 function syncEdge() {
   if (!ui || !ui.edges) return 0;
-  const allowed = blocked() ? [] : edgeSides(), sides = pop || open || closing ? [] : allowed;
-  const hold = clamp(num("edgeHold", 0.35), 0.2, 1.5), inApp = !!frontApp;
+  // Not while the menu is out or an app is open, except under a finger that is still down from the hold that brought the menu
+  // out: a recognizer that is switched off is cancelled, and a hidden strip may be too; the finger goes on sliding over the icons.
+  const allowed = blocked() ? [] : edgeSides(), sides = (pop || open || closing) && !edge ? [] : allowed;
+  const hold = num("edgeHold", 0.35, 0.2, 1), inApp = !!frontApp;
   // In an app the hold is watched by a recognizer of the system gesture layer, which takes no touches from the app. On the
   // Home Screen it is a strip of our own: that is where the system layer was not needed.
   for (const e of ui.edges) {
@@ -238,7 +242,7 @@ function syncEdge() {
     if (ui.sys.on !== wanted) { ui.sys.on = wanted; ui.sys.g.setEnabled_(wanted); }
     if (ui.sys.hold !== hold) { ui.sys.hold = hold; ui.sys.g.setMinimumPressDuration_(hold); }
   }
-  if (!allowed.length) edge = null;                           // (not while the menu is out: the finger may still be sliding over it)
+  if (!allowed.length) edge = null;
   return inApp ? 0 : sides.length;
 }
 function syncWindow() {
@@ -274,13 +278,15 @@ function close() {
   });
 }
 function closeNow() {                       // no animation: the tweak was switched off, or the screen locked
-  cc.ours = false; cc.id++;
+  cc.ours = false; cc.id++; cc.waiting = false; cc.wait++; cc.menuTimer++; edge = null;
   open = false; closing = false;
   stopHosting();
-  if (pop) { const p = pop; pop = null; p.view.removeFromSuperview(); p.tag.removeFromSuperview(); }
+  if (pop) { const p = pop; pop = null; dropPopup(p); }
+  fading.forEach(dropPopup); fading.clear();                  // their timers do not run while the tweak is off
   if (ui) { ui.spinner.stopAnimating(); move(0); syncWindow(); }
 }
 function closeAll() { hidePopup(); close(); }
+function dropPopup(p) { p.view.removeFromSuperview(); p.tag.removeFromSuperview(); }
 const iconOf = app => cls("UIImage").call("_applicationIconImageForBundleIdentifier:format:scale:", app, 2, device.scale);
 
 // ---- which apps ----
@@ -303,9 +309,10 @@ function readFavorites() {
   if (missing.length) L("no app called", missing.join(", "));
   return [...found];
 }
+const appCount = () => Math.round(num("count", 5, 2, 7));
 function listApps() {
   if (pref("source") === "Favorites") return favorites = favorites || readFavorites();
-  const apps = new Set(), count = Math.max(num("count", 5) + 1, 2);      // one more: the app in front is left out
+  const apps = new Set(), count = appCount() + 1;          // one more: the app in front is left out
   each(shared("SBMainSwitcherControllerCoordinator").recentAppLayouts(), layout => {
     if (apps.size >= count) return;
     let first = true;
@@ -315,7 +322,7 @@ function listApps() {
 }
 // The app in front can't be pulled over itself, so it is not offered.
 function candidates() {
-  return listApps().filter(a => a && a !== frontApp).slice(0, Math.max(1, Math.round(num("count", 5))));
+  return listApps().filter(a => a && a !== frontApp).slice(0, appCount());
 }
 function appName(app) {
   const found = shared("SBApplicationController").call("applicationWithBundleIdentifier:", app);
@@ -386,12 +393,14 @@ function showPopup(side, at) {      // at: the height the menu is centred on (th
 function hidePopup() {
   const p = pop; if (!p) return;
   pop = null;
+  fading.add(p);
+  if (edge && edge.done) edge = null;                       // what is left of the hold that brought it out shows nothing
   animate(0.2, 2, () => {
     p.view.call("setAlpha:", 0); p.tag.call("setAlpha:", 0);
     p.view.call("setTransform:", [1, 0, 0, 1, p.side * (POP_W + 10), 0]);
     if (!open) ui.backdrop.call("setAlpha:", 0);
   });
-  after(0.24, () => { p.view.removeFromSuperview(); p.tag.removeFromSuperview(); syncWindow(); });
+  after(0.24, () => { if (fading.delete(p)) dropPopup(p); syncWindow(); });
 }
 
 // ---- Camera Control ----
@@ -399,20 +408,21 @@ function hidePopup() {
 // state 1 when the button is clicked (and again with state 1 for the first updates of the same press), 2 while it is held,
 // 3 when it is let go and 4 if cancelled. Light presses and slides never reach it. A press this tweak takes is taken from
 // start to end and never reaches iOS; any other press goes to iOS untouched.
+// One Camera Control press at a time: id changes when it ends, so that the timers of an earlier one do nothing.
 const cc = { ours: false, id: 0, key: null, t0: 0, second: false, opening: false, inMenu: false, done: false, waiting: false, wait: 0, menuTap: 0, menuPrev: -1, menuTimer: 0 };
 function blocked() {
   const m = shared("SBLockScreenManager"), phone = shared("SBTelephonyManager", "sharedTelephonyManager");
   return !on || !ui || landscape || !frontKnown || frontApp === CAMERA || (m && m.isUILocked()) || (has(phone, "incomingCallExists") && phone.incomingCallExists());
 }
-const doubleTime = () => clamp(num("doubleTime", 0.45), 0.2, 1);
+const doubleTime = () => num("doubleTime", 0.45, 0.25, 0.8);
 function pressKey(r) { try { const k = r.call("pressDownTimestamp"); return k === null || k === undefined ? null : String(k); } catch (e) { return null; } }
 function cameraControl(r) {
   const state = r.state();
   if (state === 1) {
     const key = pressKey(r);
     if (cc.ours && (key ? key === cc.key : Date.now() - cc.t0 < 1500)) return true;
-    if (blocked()) { cc.ours = false; return false; }
-    begin(key);
+    if (blocked()) { cc.ours = false; cc.waiting = false; cc.wait++; return false; }      // iOS has this press; a click still waiting is not also answered here
+    try { begin(key); } catch (e) { cc.ours = false; throw e; }       // not ours after all: iOS gets the whole press
     return true;
   }
   if (!cc.ours) return false;
@@ -430,14 +440,14 @@ function begin(key) {
 // a press held for the hold time opens the highlighted app; a quick click moves the highlight on when it is let go.
 function beginInMenu(id) {
   cc.inMenu = true;
-  if (cc.menuTap && Date.now() - cc.menuTap < clamp(num("closeTime", 0.3), 0.15, 0.8) * 1000) {
+  if (cc.menuTap && Date.now() - cc.menuTap < num("closeTime", 0.3, 0.15, 0.8) * 1000) {
     cc.menuTap = 0; cc.done = true;
     const p = pop, app = p && p.apps[cc.menuPrev >= 0 && cc.menuPrev < p.apps.length ? cc.menuPrev : p.index];   // what was highlighted before the first click of the pair
     hidePopup();
     if (pref("menuDouble") === "Open the highlighted app" && app) openApp(app);
     return;
   }
-  after(clamp(num("openHold", 0.7), 0.4, 2), () => {
+  after(num("openHold", 0.7, 0.4, 2), () => {
     if (!cc.ours || cc.id !== id || !pop || cc.done) return;
     cc.done = true;
     const app = pop.apps[pop.index];
@@ -455,7 +465,7 @@ function finishInMenu(ended) {
 // The menu does not stay for ever: it goes after some seconds without a click.
 function armMenuTimer() {
   const t = ++cc.menuTimer;
-  after(MENU_SECONDS, () => { if (cc.menuTimer === t && pop && !cc.ours) hidePopup(); });
+  after(MENU_SECONDS, () => { if (cc.menuTimer === t && pop) hidePopup(); });
 }
 function finish(ended) {
   const second = cc.second, opening = cc.opening;
@@ -469,7 +479,7 @@ function finish(ended) {
 function waitForSecond() {
   cc.waiting = true;
   const w = ++cc.wait;
-  after(doubleTime(), () => { if (cc.waiting && cc.wait === w) { cc.waiting = false; shortPress(); } });
+  after(doubleTime(), () => { if (cc.waiting && cc.wait === w) { cc.waiting = false; if (!blocked()) shortPress(); } });
 }
 function shortPress() {
   if (open) return close();
@@ -507,15 +517,17 @@ function tappedIcon(i, r) {
   openApp(app);
 }
 // Hold at the edge, then pull inward: the same menu comes out on that side. Letting go leaves it there to tap an icon.
-function holdBegan(side, x, y, where) {
-  edge = { side, x0: x, done: false };
+function holdBegan(side, x, y, where, view) {
+  edge = { side, x0: x, lx: x, ly: y, done: false, view };
   L("edge hold", side, "at", Math.round(x), Math.round(y), where, "front:", frontApp || "Home Screen");
   tick();
 }
+function endHold() { edge = null; syncWindow(); }            // the finger is up: the strip or the system hold may go now
 function holdMoved(side, state, x, y) {
   if (!edge || edge.side !== side) return;
-  if (state >= 3) { edge = null; return; }
-  if (state !== 2) return;
+  if (state >= 3) return endHold();
+  if (state !== 2 || (Math.abs(x - edge.lx) < STEP && Math.abs(y - edge.ly) < STEP)) return;      // touch events come many times a second
+  edge.lx = x; edge.ly = y;
   if (edge.done) return slideOver(x, y);
   if ((side === "R" ? edge.x0 - x : x - edge.x0) < PULL) return;
   edge.done = true;
@@ -548,18 +560,18 @@ function heldInApp(r) {                                      // a still hold any
   if (state === 1) {
     edge = null;
     if (pop || open || closing || blocked() || !frontApp) return;
-    const at = r.call("locationInView:", r.view()), x = Number(at[0]), y = Number(at[1]);
+    const view = r.view(), at = r.call("locationInView:", view), x = Number(at[0]), y = Number(at[1]);
     const side = x <= EDGE_W ? "L" : x >= W - EDGE_W ? "R" : null;
     if (!side || !edgeSides().includes(side) || y < H * EDGE_TOP || y > H * EDGE_BOTTOM) {
       if (looked++ < 3) L("hold in an app at", Math.round(x), Math.round(y), "is not at a chosen edge (screen", Math.round(W), "x", Math.round(H) + ")");
       return;
     }
-    return holdBegan(side, x, y, "system");
+    return holdBegan(side, x, y, "system", view);
   }
   if (!edge) return;
-  if (state >= 3) { edge = null; return; }
+  if (state >= 3) return endHold();
   if (state !== 2) return;
-  const at = r.call("locationInView:", r.view());
+  const at = r.call("locationInView:", edge.view);
   holdMoved(edge.side, state, Number(at[0]), Number(at[1]));
 }
 
@@ -583,14 +595,15 @@ function layout() {
 // none from them: it does not cancel or delay them, and it begins only after a hold that has hardly moved.
 function makeSystemHold() {
   try {
-    const manager = cls("_UISystemGestureManager");
-    if (!has(manager, "sharedInstance")) return L("no system gesture manager: the edge hold works on the Home Screen only");
+    const manager = has(cls("_UISystemGestureManager"), "sharedInstance") ? cls("_UISystemGestureManager").sharedInstance() : null, screen = cls("UIScreen").mainScreen();
+    if (!has(manager, "addGestureRecognizer:toDisplayWithIdentity:") || !has(screen, "displayIdentity")) return L("no system gesture manager: the edge hold works on the Home Screen only");
     const g = make("UILongPressGestureRecognizer").call("initWithTarget:action:", ui.target, ACTION);
     g.setName_(EDGE + "S");
     g.setCancelsTouchesInView_(false); g.setDelaysTouchesBegan_(false); g.setDelaysTouchesEnded_(false);
     g.setAllowableMovement_(14);
     g.setEnabled_(false);
-    manager.sharedInstance().call("addGestureRecognizer:toDisplayWithIdentity:", g, cls("UIScreen").mainScreen().displayIdentity());
+    manager.call("addGestureRecognizer:toDisplayWithIdentity:", g, screen.displayIdentity());
+    whenGone(g, "setEnabled:", 0);                            // (when jinsb runs the script itself and goes away)
     ui.sys = { g, on: false, hold: 0 };
   } catch (e) { L("system gesture", String(e)); }
 }
@@ -669,7 +682,6 @@ function probeFront(app) {
 function hooked(cname, sel, fn) {
   try { if (hook(cname, sel, fn) === false) L("hook failed:", cname, sel); } catch (e) { L("hook error:", cname, sel, String(e)); }
 }
-const locked = () => { const m = shared("SBLockScreenManager"); return !!m && !!m.isUILocked(); };
 hooked("SBLockStateAggregator", "_updateLockState", (self, orig) => {
   orig();
   try { if (ui && self.lockState() !== 0 && (open || pop)) closeNow(); syncWindow(); } catch (e) { L("lock", String(e)); }
@@ -697,6 +709,7 @@ hooked("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
   try {
     frontApp = has(display, "bundleIdentifier") ? display.bundleIdentifier() : null;
     frontKnown = true;
+    hidePopup();                                              // it lists the apps of the one it was called in
     syncWindow();
     if (!open) return;
     if (frontApp === pinned || (!frontApp && bool("closeOnHome"))) return close();
@@ -712,6 +725,9 @@ hooked("SBApplication", "_didExitWithContext:", (self, orig) => { orig(); try { 
 onPrefs(() => { favorites = null; try { syncWindow(); } catch (e) { L("settings", String(e)); } });
 onSwitch(value => {
   on = !!value;
-  try { if (!on) closeNow(); syncWindow(); } catch (e) { L("switch", String(e)); }
+  try { if (!on) { closeNow(); unfitKeyboard(); } syncWindow(); } catch (e) { L("switch", String(e)); }
 });
-after(1, () => { try { build(); syncWindow(); } catch (e) { L("build", String(e)); } });
+after(1, () => {
+  try { build(); } catch (e) { ui = null; return L("build", String(e)); }      // half built: nothing of it is used
+  try { syncWindow(); } catch (e) { L("build", String(e)); }
+});
