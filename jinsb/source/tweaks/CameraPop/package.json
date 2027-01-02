@@ -1,11 +1,11 @@
 {
   "id": "izip.camera-pop",
-  "name": "Camera Pop",
-  "version": "0.6.3",
+  "name": "Camera Pop (Beta)",
+  "version": "0.6.5",
   "author": "IZIP (AplAddict)",
   "section": "System",
   "only": "bar",
-  "description": "Experimental. Double click Camera Control and your recent apps pop out at the right edge; single clicks move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. Tap an icon to open it. Optionally hold at the screen edge and pull inward to bring the menu out. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0.",
+  "description": "Beta. Experimental. Double click Camera Control and your recent apps pop out at the right edge; single clicks move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. Tap an icon to open it. Optionally hold at the screen edge and pull inward to bring the menu out. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0.",
   "prefs": [
     {
       "kind": "note",
@@ -124,7 +124,7 @@
     },
     {
       "key": "detailLog",
-      "title": "Log details (app names, for a bug report)",
+      "title": "Verbose log (per-event detail and app names, for a bug report)",
       "kind": "switch",
       "default": false
     }

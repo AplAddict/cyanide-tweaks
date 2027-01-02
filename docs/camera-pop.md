@@ -1,4 +1,4 @@
-# Camera Pop (jinsb tweak `izip.camera-pop`)
+# Camera Pop (Beta) 0.6.5 (jinsb tweak `izip.camera-pop`)
 
 Control a PullOver-style second app with **Camera Control**. Nothing is on screen until you call it.
 
@@ -12,7 +12,7 @@ With Camera Control:
 4. **Double click again** (second click within 0.3 s of the first): the menu closes and nothing opens. Clicking through the apps more slowly only moves the highlight. A setting can make this double click open the app that was highlighted before the pair.
 5. **One click alone** with no menu out opens the Camera app (`com.apple.camera`), after a short wait (0.45 s) for a possible second click. With an app open over another, one click closes it.
 
-With a finger (off by default, setting "Hold at the screen edge"): hold one finger still on the edge of the screen (0.35 s), then pull inward about 36 pt. The same menu comes out on that side, at the height of your finger. Keep the finger down and slide it over the icons: the one under it grows, its name follows, and you feel a tick. Let go and tap an icon; letting go over one opens nothing. With the menu out you can also put a finger down on the list again and slide along it (0.6.3): the icon under the finger grows and its name follows, whether the menu came from Camera Control or the edge. Letting go still opens nothing; tap. This needs "Tap an icon in the menu to open it" on. The edge is the outer 48 pt of the screen, from 5 % to 95 % of its height. Holding without pulling does nothing.
+With a finger (off by default, setting "Hold at the screen edge"): hold one finger still on the edge of the screen (0.35 s), then pull inward about 36 pt. The same menu comes out on that side, at the height of your finger. Keep the finger down and slide it over the icons: the one under it grows, its name follows, and you feel a tick. Let go and tap an icon; letting go over one opens nothing. With the menu out you can also put a finger down on the list again and slide along it (since 0.6.3): the icon under the finger grows and its name follows, whether the menu came from Camera Control or the edge. Letting go still opens nothing; tap. This needs "Tap an icon in the menu to open it" on. The edge is the outer 48 pt of the screen, from 5 % to 95 % of its height. Holding without pulling does nothing.
 
 The menu closes by itself after 20 s without a click, on a tap on the dimmed area, when the front app changes, and on lock, Control Center, Cover Sheet and turning the phone sideways. An open app closes when you go Home or to the App Switcher (setting), when its app is opened for real, and when it quits.
 
@@ -48,12 +48,12 @@ A value outside its range, or one that is missing or not a number, is brought in
 
 ## Install
 
-In jinsb: Sources, add `https://isaaczipperstein.com/jinsb/repo.json`, install **Camera Pop 0.6.3**. After an update, close jinsb in the app switcher, open it and tap Inject. Turn off other tweaks that use Camera Control. Camera Pop only reacts to iOS's own Camera Control recognizer (`SBCaptureHardwareButtonFullPressRecognizer`) and to its own; the recognizers of another tweak that uses the same hook (PullOver's handle, for one) go on to that hook untouched. How the two behave together on a phone is not tested.
+In jinsb: Sources, add the public feed `https://isaaczipperstein.com/jinsb/repo.json`, install **Camera Pop (Beta) 0.6.5**. This remains experimental; no supervised phone confirmation of this release. After an update, close jinsb in the app switcher, open it and tap Inject. Turn off other tweaks that use Camera Control. Camera Pop only reacts to iOS's own Camera Control recognizer (`SBCaptureHardwareButtonFullPressRecognizer`) and to its own; the recognizers of another tweak that uses the same hook (PullOver's handle, for one) go on to that hook untouched. How the two behave together on a phone is not tested.
 
 Needs an iPhone with Camera Control and a jinsb that supports your iOS (developed on an iPhone18,2, iOS 27.0.1).
 Camera Pop requires jinsb's resident SpringBoard script engine. If jinsb falls back to its non-resident engine, the tweak logs that it cannot run and creates no windows or recognizers. If a native resource fails to release, it retries a bounded number of times; the tweak leaves Camera Control with iOS until a later switch-on successfully releases that resource.
 
-The tweak logs one line at start (`[CameraPop] ready <version>`) and its errors. With the setting **Log details** on (off by default) it also logs one line for each hold that starts at a chosen edge, and at most three for holds elsewhere, with the position and the bundle identifier of the app in front, and the names of favorites that matched no app. With it off, none of those app names or typed names are logged.
+The tweak logs one line at start (`[CameraPop] ready <version>`) and its errors. Consecutive identical errors are summarized as `(xN)` duplicate occurrences when the message changes, when the tweak switches off, or after 30 s. Opt-in verbose detail is limited to one emitted line per second per tag and 20 emitted lines per tag per script session, followed by one suppression note (`N+` is the count so far); distinct errors are not capped. Each rendered line, including its prefix, is cut at 160 characters. The logger does not deliberately dump native objects. (Builds before 0.4.0 wrote one line for every recognizer state and dumped the recognizer; those lines in old phone logs are not from this build.) With the setting **Verbose log** on (off by default) it also samples holds that start at a chosen edge and elsewhere, with the position and the bundle identifier of the app in front, and the names of favorites that matched no app. With it off, explicit detail messages do not log app names or typed names; exception messages are still printed and may contain sensitive text. Re-injection creates a new script instance and repeats the single startup line.
 
 ## What is confirmed, what is not
 
@@ -66,7 +66,7 @@ Confirmed on the phone (iPhone18,2, iOS 27.0.1, as reported):
 Not confirmed on the phone:
 
 - **Sliding over the icons (0.6.1).** Reading the code showed that the system hold was switched off as the menu came out. UIKit cancels a recognizer that is switched off in the middle of a gesture, so the slide could not have worked. 0.6.2 and later keep the hold on until the finger is up. Only the mock shows this.
-- **Sliding again on the open list after the first finger was lifted (0.6.3).** Earlier builds only followed the finger that brought the menu out; a second drag did nothing. 0.6.3 adds a drag recognizer on the list. Mock only;
+- **Sliding again on the open list after the first finger was lifted (since 0.6.3).** An earlier build only followed the finger that brought the menu out; 0.6.3 added a drag recognizer on the list. Mock only;
 - tapping an icon, and the haptic tick;
 - handling our gesture recognizers through a safe native `isEqual:` fallback (instead of Camera Control's own action) if the tweak is switched off mid-gesture;
 - the edge strip on the Home Screen since 0.6.0;
@@ -84,6 +84,10 @@ No call was found for Camera Control's own haptics (`SBHardwareButtonService set
 - **jinsb** by **34306** ([34306/jinsb](https://github.com/34306/jinsb)): `scripts/make_jinsb_source.py` is jinsb's `tools/make_source.py`, renamed.
 - PullOver Pro and PullOver are **GPL-3.0**, so `jinsb/source/tweaks/CameraPop/` is GPL-3.0 (`LICENSE` sits beside `tweak.js`). The rest of this repository stays MIT.
 - Camera Pop's own parts: the Camera Control click menu, the popup and its tick, the edge hold, and the removal of the handle, QuickSwitch drag and left-handed mode.
+
+## Changelog
+
+- **0.6.5:** Public experimental build of the logging-only patch (from dev 0.6.4): deduplicate repeated errors, rate-limit and cap opt-in verbose details, truncate lines, and label the detail switch "Verbose log". Mock-tested, not phone-verified.
 
 ## Tests
 

@@ -1,4 +1,4 @@
-// Camera Pop 0.6.3 for jinsb, iOS 27 (iPhones with Camera Control), developed on an iPhone18,2 with iOS 27.0.1.
+// Camera Pop 0.6.5 for jinsb, iOS 27 (iPhones with Camera Control), developed on an iPhone18,2 with iOS 27.0.1.
 //
 // Camera Control replaces PullOver's always-visible handle: double click it and your recent apps (or favorites) pop out at the
 // right edge; each single click moves the highlight on; hold a click to open the highlighted app as a PullOver-style overlay;
@@ -13,9 +13,9 @@
 // New here: the Camera Control click menu, the popup and the edge hold.
 //
 // What is confirmed on a phone and what is not: docs/camera-pop.md. The tweak logs one line at start and its errors;
-// edge-hold details are opt-in under "Log details". Every line starts with "[CameraPop]".
+// edge-hold details are opt-in under "Verbose log". Every line starts with "[CameraPop]".
 
-const VERSION = "0.6.3";
+const VERSION = "0.6.5";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
@@ -29,8 +29,69 @@ const bool = k => { const v = pref(k); return v === true || v === 1 || v === "tr
 // A setting that is missing or not a number is its default; every number stays inside the range of its slider.
 const num = (k, d, low, high) => { const v = pref(k), n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN; return clamp(isFinite(n) ? n : d, low, high); };
 const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
-const L = (...a) => log("[CameraPop] " + a.map(x => String(x)).join(" "));
-const D = (...a) => { if (bool("detailLog")) L(...a); };     // app names and what the user typed only go to the log when asked for
+// Quiet mode emits start/state changes and errors, not per-gesture detail. Distinct errors are never gated.
+// Consecutive identical errors are summarized; verbose detail is limited per tag and per session.
+const LOG_CUT = 160, LOG_KIND_MAX = 20, LOG_REPEAT_MS = 30000;
+const logKinds = Object.create(null);
+let logLast = null, logRepeats = 0, logToken = 0, logBusy = false;
+function raw(text) {
+  if (logBusy) return;                                      // a re-entrant native sink cannot enter the tweak through logging
+  logBusy = true;
+  try { log(("[CameraPop] " + text).slice(0, LOG_CUT)); }
+  finally { logBusy = false; }
+}
+function logFlush() {
+  try { if (logRepeats && logLast !== null) raw("(x" + logRepeats + ") " + logLast); }
+  catch (e) { }                                              // a broken log sink cannot block switch-off cleanup
+  finally { logRepeats = 0; logToken++; }
+}
+function L(...a) {
+  try {
+    if (logBusy) return;
+    const text = a.map(x => String(x)).join(" ");
+    if (text === logLast) {
+      if (++logRepeats === 1) {
+        const token = logToken;
+        after(LOG_REPEAT_MS / 1000, () => { try { if (token === logToken) logFlush(); } catch (e) { } });
+      }
+      return;
+    }
+    logFlush(); logLast = text;
+    raw(text);                                                // never hide a distinct error, even after many failures
+  } catch (e) { }                                              // logging must not break cleanup or native pass-through
+}
+function verboseSummary(kind, k) {
+  try {
+    if (!k.skipped || k.told) return;
+    const now = Date.now();
+    if (now - k.at < 1000) return scheduleVerboseSummary(kind, k);
+    const count = k.skipped; k.skipped = 0; k.at = now;
+    if (k.n >= LOG_KIND_MAX) {
+      k.told = true;
+      raw(kind + ": suppressed " + count + "+ verbose lines");  // count so far; later detail stays silent
+    } else {
+      k.n++; raw(kind + ": suppressed " + count + " verbose lines");
+    }
+  } catch (e) { }                                              // even a broken sink cannot affect the gesture
+}
+function scheduleVerboseSummary(kind, k) {
+  if (k.timer) return;
+  k.timer = true;
+  try { after(Math.max(0.001, (1000 - (Date.now() - k.at)) / 1000), () => { k.timer = false; verboseSummary(kind, k); }); }
+  catch (e) { k.timer = false; }
+}
+const D = (...a) => {
+  try {
+    if (logBusy || !bool("detailLog")) return;
+    const kind = String(a.find(x => typeof x === "string") || "detail").slice(0, 40);
+    const k = logKinds[kind] || (logKinds[kind] = { n: 0, skipped: 0, told: false, at: -Infinity, timer: false });
+    if (k.told) return;
+    const now = Date.now();
+    if (k.n >= LOG_KIND_MAX || now - k.at < 1000) { k.skipped++; scheduleVerboseSummary(kind, k); return; }
+    k.at = now; k.n++;
+    raw(a.map(x => String(x)).join(" "));
+  } catch (e) { }                                              // a preference or sink failure must not change a gesture
+};
 // Every step of a clean-up runs on its own: one that throws must not skip the ones after it.
 function safe(label, fn) { try { return fn(); } catch (e) { L(label, String(e)); return undefined; } }
 const pending = [];
@@ -848,7 +909,7 @@ function resume() {
 }
 onSwitch(value => {
   on = !!value;
-  if (!on) { safe("close", closeNow); safe("keyboard", unfitKeyboard); safe("window", syncWindow); safe("hide", forceHide); retryReleases(); }
+  if (!on) { logFlush(); safe("close", closeNow); safe("keyboard", unfitKeyboard); safe("window", syncWindow); safe("hide", forceHide); retryReleases(); }
   else safe("resume", resume);
 });
 let initializationAttempted = false;

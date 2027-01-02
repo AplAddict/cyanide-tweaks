@@ -13,7 +13,7 @@ const NAMES = { "com.apple.mobilesms": "Messages", "com.apple.mobilesafari": "Sa
 
 // A fake object: every message is recorded, `h` answers the ones a test cares about, the rest return another fake.
 function makeWorld(opts) {
-  const calls = [], logs = [], timers = [], hooks = {}, prefs = Object.assign({}, defaults(), opts.prefs || {});
+  const calls = [], logs = [], logTimes = [], timers = [], hooks = {}, prefs = Object.assign({}, defaults(), opts.prefs || {});
   let clock = 0, seq = 0, active = true;
   // jinsb's rule (Script.m selector_for): only a name that ends in "_" and is sent with arguments is turned into a selector.
   const sel = (k, n) => (k.includes(":") || !n || !k.endsWith("_")) ? k : k.slice(0, -1).replace(/(?<!^_*)_/g, ":") + ":";
@@ -36,7 +36,7 @@ function makeWorld(opts) {
     return self;
   }
   const frontState = { app: opts.front === undefined ? "com.apple.mobilesms.other" : opts.front };
-  const world = { calls, logs, hooks, prefs, strips: [], gone: [], state: { locked: false, orient: 1, call: false }, hosted: [], launched: [], systemAdded: [], windowHidden: [], presenters: [] };
+  const world = { calls, logs, logTimes, hooks, prefs, strips: [], gone: [], state: { locked: false, orient: 1, call: false }, hosted: [], launched: [], systemAdded: [], windowHidden: [], presenters: [] };
   const sceneFor = app => fake("scene:" + app, {
     isValid: true, contentState: 2, contentState_: 2,
     settings: () => fake("settings", { isForeground: false, mutableCopy: () => fake("msettings") }),
@@ -100,8 +100,8 @@ function makeWorld(opts) {
   world.setFront = id => { frontState.app = id; };
   const env = {
     cls: n => (n in classes ? classes[n] : generic(n)),
-    pref: k => prefs[k], setPref: (k, v) => { prefs[k] = v; },
-    log: s => logs.push(String(s)),
+    pref: k => { if (opts.failDetailPref && k === "detailLog") throw new Error("bad verbose preference"); return prefs[k]; }, setPref: (k, v) => { prefs[k] = v; },
+    log: s => { logs.push(String(s)); logTimes.push(nowMs); },
     device: { scale: 3, model: "iPhone" },
     newClass: opts.noResident ? undefined : () => fake("customClass"),
     hook: (c, s, fn) => { if (opts.throwHook === s) throw new Error("no such class"); if (opts.failHook === s) return false; hooks[c + " " + s] = (self, orig, ...a) => active ? fn(self, orig, ...a) : orig(); return true; },
@@ -221,6 +221,60 @@ check("a hook that throws while being installed also counts as failed", () => {
 check("a normal session logs nothing beyond the start line", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1); tap(w, 10, 1); holdOpen(w, 50); w.advance(2);
   assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready " + PKG.version], w.logs.join(" || "));   // (the fake has no keyboard focus method)
+});
+
+// ---- log hygiene (logging only; nothing here changes behaviour) ----
+const LOUD = { __responds: ["bundleIdentifier"], bundleIdentifier: () => { throw new Error("front went away"); }, call: () => true, respondsToSelector: () => true };
+const FINE = { __responds: ["bundleIdentifier"], bundleIdentifier: () => "com.apple.mobilesafari", call: () => true, respondsToSelector: () => true };
+function scriptedSession(w) {
+  for (let i = 0; i < 8; i++) { openMenu(w); w.advance(0.4); tap(w, 100 + i, 0.2); w.advance(21); }                  // menus opened, turned, left to time out
+  for (let i = 0; i < 100; i++) { w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, FINE); w.advance(0.5); }   // 100 polls / front changes
+  for (let i = 0; i < 50; i++) { w.touch("camerapop-edge:S", 1, 430, 100 + i); w.touch("camerapop-edge:S", 2, 400, 100 + i); w.touch("camerapop-edge:S", 3, 400, 100 + i); }   // 50 gestures
+  for (let i = 0; i < 60; i++) w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, LOUD);                     // the same error 60 times in a row
+  w.advance(31); w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, LOUD);
+}
+check("Verbose log off: a long scripted session stays under 15 lines and still reports the error once, with a repeat count", () => {
+  const w = makeWorld({ prefs: { edge: "Right", edgeHold: true } }); scriptedSession(w);
+  const lines = w.logs.filter(l => !l.includes("no keyboard for"));
+  assert.ok(lines.length < 15, lines.length + " lines:\n" + lines.join("\n"));
+  assert.strictEqual(lines[0], "[CameraPop] ready " + PKG.version);
+  const errs = lines.filter(l => l.includes("front display"));
+  assert.ok(errs.length >= 1 && errs.length <= 4, "the error is reported, not repeated 61 times: " + errs.join(" | "));
+  assert.ok(lines.some(l => /\(x\d+\)/.test(l)), "a repeat count is given");
+});
+check("distinct errors survive a saturated verbose tag; every rendered line is at most 160 characters", () => {
+  const w = makeWorld({ prefs: { detailLog: true, edge: "Right" }, front: "com.apple.mobilesms" });
+  for (let i = 0; i < 40; i++) { w.touch("camerapop-edge:S", 1, 430, 100 + i); w.touch("camerapop-edge:S", 3, 430, 100 + i); w.advance(1.01); }
+  const verbose = w.logs.filter(l => l.includes("edge hold") && !l.includes("suppressed"));
+  assert.strictEqual(verbose.length, 20, verbose.join(" | "));
+  assert.strictEqual(w.logs.filter(l => /edge hold: suppressed 1\+ verbose lines/.test(l)).length, 1);
+  w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, { __responds: ["bundleIdentifier"], bundleIdentifier: () => { throw new Error("NEW CRITICAL ERROR " + "x".repeat(300)); }, call: () => true, respondsToSelector: () => true });
+  assert.ok(w.hasLog("NEW CRITICAL ERROR"), "distinct errors are never suppressed");
+  assert.ok(w.logs.every(l => l.length <= 160), "the prefix and repeat marker count toward the 160-character limit");
+});
+check("Verbose log on: details come back at most once per second per tag", () => {
+  const w = makeWorld({ prefs: { detailLog: true, edge: "Right" }, front: "com.apple.mobilesms" });
+  for (let i = 0; i < 20; i++) { w.touch("camerapop-edge:S", 1, 430, 100 + i); w.touch("camerapop-edge:S", 3, 430, 100 + i); }
+  assert.strictEqual(w.logs.filter(l => l.includes("edge hold")).length, 1, w.logs.join(" | "));
+  w.advance(1.01); w.touch("camerapop-edge:S", 1, 430, 140);
+  assert.ok(w.hasLog("suppressed 19 verbose lines"), w.logs.join(" | "));
+  const tagged = w.logs.filter(l => l.includes("edge hold"));
+  assert.strictEqual(tagged.length, 2, "the summary and next detail cannot appear in the same second");
+  const times = w.logs.map((l, i) => l.includes("edge hold") ? w.logTimes[i] : null).filter(x => x !== null);
+  assert.ok(times.every((t, i) => !i || t - times[i - 1] >= 1000), "whole emitted lines, including suppression notes, are limited to one per second");
+});
+check("a failing Verbose preference read cannot interrupt the edge-hold haptic", () => {
+  const w = makeWorld({ failDetailPref: true, prefs: { edge: "Right" } });
+  w.touch("camerapop-edge:S", 1, 430, 400);
+  assert.strictEqual(w.calls.filter(c => c.sel === "impactOccurred").length, 1, "the tick still runs after a log preference error");
+});
+check("repeat count flushes after 30 seconds of silence, on switch off, and never replays a capped verbose line", () => {
+  const w = makeWorld({});
+  const fail = () => w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, LOUD);
+  fail(); fail(); fail(); w.advance(30);
+  assert.deepStrictEqual(w.logs.filter(l => l.includes("front display")), ["[CameraPop] front display Error: front went away", "[CameraPop] (x2) front display Error: front went away"]);
+  fail(); fail(); w.onSwitch(false);
+  assert.strictEqual(w.logs.filter(l => l.includes("(x2) front display")).length, 2);
 });
 
 // ---- pass-through ----
@@ -455,7 +509,7 @@ check("in an app: the left edge brings it out on the left; a hold elsewhere, or 
   assert.deepStrictEqual(popupAt(v), []); assert.strictEqual(v.logs.filter(l => l.includes("not at a chosen edge")).length, 0, "nothing about an app or a position is logged unless asked for");
   const d = makeWorld({ prefs: { edge: "Left", detailLog: true } });
   for (const x of [220, 430, 200, 100, 215]) { d.touch("camerapop-edge:S", 1, x, 400); d.touch("camerapop-edge:S", 2, x - 200, 400); d.touch("camerapop-edge:S", 3, x, 400); }
-  assert.strictEqual(d.logs.filter(l => l.includes("not at a chosen edge")).length, 3);
+  assert.strictEqual(d.logs.filter(l => l.includes("not at a chosen edge")).length, 1, "verbose details are limited to one line per second per tag");
   const f = makeWorld({ prefs: { edge: "Left", detailLog: true }, front: "com.example.secret" }); f.touch("camerapop-edge:S", 1, 8, 400); assert.ok(f.hasLog("com.example.secret"), "with Log details on, the app is named");
   const g = makeWorld({ prefs: { edge: "Left" }, front: "com.example.secret" }); g.touch("camerapop-edge:S", 1, 8, 400); g.touch("camerapop-edge:S", 2, 70, 400); assert.ok(!g.logs.join("|").includes("com.example.secret"), "off: no app name in the log");
   const u = makeWorld({ prefs: { edge: "Right" } }); u.touch("camerapop-edge:S", 1, 430, 20); u.touch("camerapop-edge:S", 2, 330, 20); assert.deepStrictEqual(popupAt(u), [], "too high on the screen");
