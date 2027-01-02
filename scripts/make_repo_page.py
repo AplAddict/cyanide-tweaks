@@ -37,7 +37,6 @@ def tile(p):
     return (
         f'<li><div class="tile" aria-hidden="true">{e(name[:1])}</div>'
         f'<div><h2>{e(name)}{pill} <span class="v">{e(version)}</span></h2>'
-        f'<p class="downloads" data-package-id="{e(p["id"], quote=True)}">Download count unavailable</p>'
         f'{f"<p>{e(summary(p))}</p>" if summary(p) else ""}</div></li>'
     )
 
@@ -80,7 +79,6 @@ h2{margin:0;font-size:1.05rem;display:flex;flex-wrap:wrap;align-items:center;gap
 .pill{font:600 .72rem/1 "DM Sans",system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--accent);background:#ff866d29;border:1px solid #ff866d66;border-radius:999px;padding:4px 8px}
 .v{color:var(--dim);font:400 .8rem "DM Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;margin-left:auto;white-space:nowrap}
 li p{margin:4px 0 0;color:var(--dim);font-size:.95rem}
-.downloads{font:400 .8rem/1.5 "DM Mono",ui-monospace,monospace;color:var(--accent)}
 .note{color:var(--dim);margin:26px 0 0;font-size:.95rem}
 footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--line);color:var(--dim);font-size:.88rem}
 .links{display:flex;flex-wrap:wrap;gap:0 18px}
@@ -102,24 +100,6 @@ JS = """(function () {
       s.textContent = "Copy failed. The address is selected.";
     });
   });
-})();
-(function () {
-  var rows = document.querySelectorAll("[data-package-id]");
-  if (!rows.length || !window.fetch) return;
-  fetch("downloads.json", { cache: "no-store" }).then(function (r) {
-    if (!r.ok) throw Error("counts unavailable");
-    return r.json();
-  }).then(function (data) {
-    if (data.metric !== "jinsb-package-requests" || !data.since || !data.counts) return;
-    var since = data.since.slice(0, 10);
-    var note = document.getElementById("download-note");
-    if (note) { note.textContent = "Package downloads since " + since + ". Requests, not unique devices or installs."; note.hidden = false; }
-    rows.forEach(function (row) {
-      var n = data.counts[row.getAttribute("data-package-id")];
-      if (!Number.isSafeInteger(n) || n < 0) return;
-      row.textContent = n.toLocaleString() + " download" + (n === 1 ? "" : "s");
-    });
-  }).catch(function () { /* fail closed: no made-up number */ });
 })();
 """
 
@@ -178,7 +158,6 @@ def render(pkgs, css_v, js_v):
   <ul role="list" aria-label="Tweaks">
     {items}
   </ul>
-  <p class="note" id="download-note" hidden></p>
   <p class="note">{e(note)}</p>
 {guide}  <footer>
     <div class="links"><a href="https://github.com/AplAddict/izip-repo">Source and docs</a><a href="https://isaaczipperstein.com/">isaaczipperstein.com</a><a href="https://x.com/AplAddict">@AplAddict on X</a></div>{credit}

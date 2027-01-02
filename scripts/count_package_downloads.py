@@ -79,7 +79,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--log', help='Docker json-file log path; defaults to portfolio-static log')
     p.add_argument('--state', default='/var/lib/izip-repo/downloads-state.json')
-    p.add_argument('--output', default='/srv/appdata/portfolio/repo/dist/jinsb/downloads.json')
+    p.add_argument('--output', default='/var/lib/izip-repo/downloads.json')
     p.add_argument('--repo', default='/srv/appdata/portfolio/repo/dist/jinsb/repo.json')
     a = p.parse_args()
     log = a.log or subprocess.check_output(
