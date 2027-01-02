@@ -161,7 +161,15 @@
     },
     {
       "kind": "note",
-      "title": "A channel is on when its URL is filled in. Wrong attempts are read from SBFMobileKeyBag once a second (every 0.4 s while the keypad dance is on); nothing runs while the tweak is off."
+      "title": "A channel is on when its https URL is filled in. An alert is queued, not confirmed: there is no reply check and no retry. The cooldown limits only what is sent; haptic, flashlight, keypad and alarm react to every wrong attempt from their own threshold."
+    },
+    {
+      "kind": "note",
+      "title": "jinsb's own Log tab and jinsb_log.txt list every stored setting when the app starts, including the three URLs above. Do not share that log. Replace a webhook that was shared."
+    },
+    {
+      "kind": "note",
+      "title": "Wrong attempts are read from SBFMobileKeyBag once a second (every 0.4 s while the keypad dance is on); nothing runs while the tweak is off."
     }
   ]
 }
