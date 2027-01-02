@@ -154,7 +154,7 @@ def render(pkgs, css_v, js_v):
   </ul>
   <p class="note">{e(note)}</p>
   <footer>
-    <div class="links"><a href="https://github.com/AplAddict/cyanide-tweaks">Source and docs</a><a href="https://isaaczipperstein.com/">isaaczipperstein.com</a><a href="https://x.com/AplAddict">@AplAddict on X</a></div>{credit}
+    <div class="links"><a href="https://github.com/AplAddict/izip-repo">Source and docs</a><a href="https://isaaczipperstein.com/">isaaczipperstein.com</a><a href="https://x.com/AplAddict">@AplAddict on X</a></div>{credit}
   </footer>
 </main>
 <script src="copy.js?v={js_v}" data-cfasync="false" defer></script>

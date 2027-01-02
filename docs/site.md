@@ -11,7 +11,7 @@ jinsb is given `https://isaaczipperstein.com/jinsb/` and appends `repo.json` its
 Package files and the icon are resolved against that `repo.json` URL (`Sources.m:214,242`, read in source), so they must stay next to it.
 jinsb keys its cached copy and the saved source list by the exact address the user typed.
 
-The old address `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json` still serves the same feed while the GitHub repo is public and `main` keeps `jinsb/repo.json` and `jinsb/packages/`. Do not remove those from `main` until nobody uses it.
+The old address `https://raw.githubusercontent.com/AplAddict/cyanide-tweaks/main/jinsb/repo.json` still serves the same feed (GitHub redirects it from the repo's old name, `cyanide-tweaks`, now `izip-repo`) while the GitHub repo is public and `main` keeps `jinsb/repo.json` and `jinsb/packages/`. Do not remove those from `main` until nobody uses it.
 
 ## Generating the page
 

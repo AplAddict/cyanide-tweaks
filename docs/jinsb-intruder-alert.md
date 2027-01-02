@@ -110,7 +110,7 @@ and the call sequence only; **[read in source]** read in jinsb 2.6.0's `resident
 **[unverified on device]** nothing in a phone log.
 
 **Phone-confirmed for the jinsb port:** nothing. No phone log of this package running is recorded in
-this repo. (The same keybag chain was confirmed on the Cyanide build, iPhone18,2, iOS 27.0.1.) The
+this repo. (The same keybag chain was confirmed on an earlier build of this tweak for another host app, iPhone18,2, iOS 27.0.1.) The
 1.1.0 code comments mention a device log that showed the keypad class `SBGlassPasscodeNumberPadButton` and
 location authorization 0 in SpringBoard; that log is not in this repo.
 
@@ -133,10 +133,9 @@ the private location calls are not known to be exception-free, which is one more
 
 ## Discord card compatibility
 
-The card built by `discordCard()` (jinsb) and `IA.format.discordCard()` (Cyanide) is sent through a
-webhook. Discord answers HTTP 400 for the whole message if any limit is exceeded, so both versions
-cut text to the limits before sending (`fitCard` in `tweak.js`, `IA.format.fitEmbed` in
-`src/intruder_alert/20_format.js`).
+The card built by `discordCard()` is sent through a webhook. Discord answers HTTP 400 for the whole
+message if any limit is exceeded, so the tweak cuts text to the limits before sending (`fitCard` in
+`tweak.js`).
 
 | Field | Discord limit | Handling |
 |---|---|---|
@@ -159,8 +158,7 @@ Other webhook behaviour that matters:
 - Embeds never ping: `@everyone` in the template does not notify anyone.
 - A webhook pointed at a **forum channel** needs a `thread_name` or `thread_id`; without one Discord
   returns 400. Use a webhook URL ending in `?thread_id=<id>` or a normal text channel.
-- Cyanide appends `wait=true` (or `&wait=true` after `?thread_id=…`) so Discord replies with the
-  message and the log can confirm delivery. jinsb sends the URL as given and reads no reply.
+- jinsb sends the URL as given and reads no reply.
 - The tweak accepts `discord.com`, `discordapp.com` and their `ptb.` / `canary.` hosts (https only).
 - Rate limit is about 5 requests per 2 s per webhook; alerts are spaced by the cooldown so this is
   not reached in normal use, and jinsb would not see a 429 anyway.
