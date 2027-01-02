@@ -1,5 +1,5 @@
 {
   "name": "IZIP Repo",
-  "description": "Betas. Intruder Alert: reacts when someone enters a wrong passcode. Camera Pop: Camera Control and the screen edge open your recent apps as a PullOver-style overlay.",
+  "description": "Intruder Alert (beta): reacts when someone enters a wrong passcode. Camera Pop: Camera Control and the screen edge open your recent apps as a PullOver-style overlay.",
   "icon": "icon.png"
 }

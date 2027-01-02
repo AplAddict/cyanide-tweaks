@@ -10,7 +10,7 @@ Add the address in the app's Sources tab, then install the tweak. The old addres
 
 ## Tweaks
 
-Both jinsb tweaks are **betas**. Their names end in "(Beta)". Each is tested against a mock of SpringBoard; what the phone has and has not confirmed is listed in the doc for each tweak.
+Intruder Alert is a **beta** (its name ends in "(Beta)"). Camera Pop is experimental. Each is tested against a mock of SpringBoard; what the phone has and has not confirmed is listed in the doc for each tweak.
 
 - **Intruder Alert**: alerts you (Discord, ntfy, generic webhook, alarm, flashlight, haptic, dancing keypad, location) when someone enters a wrong passcode. It reads `failedAttemptCount` from `SBFMobileKeyBag`. Webhook URLs are typed into the app, never into this repo. Docs: `docs/jinsb-intruder-alert.md`.
 - **Camera Pop**: double click Camera Control, or hold at the screen edge and pull inward, to pop out your recent apps; open one as a PullOver-style overlay. Needs an iPhone with Camera Control. Docs: `docs/camera-pop.md`.

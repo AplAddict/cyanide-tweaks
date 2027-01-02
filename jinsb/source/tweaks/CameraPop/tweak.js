@@ -1,4 +1,4 @@
-// Camera Pop 0.6.1 for jinsb, iOS 27 (iPhones with Camera Control), developed on an iPhone18,2 with iOS 27.0.1.
+// Camera Pop 0.6.3 for jinsb, iOS 27 (iPhones with Camera Control), developed on an iPhone18,2 with iOS 27.0.1.
 //
 // Camera Control replaces PullOver's always-visible handle: double click it and your recent apps (or favorites) pop out at the
 // right edge; each single click moves the highlight on; hold a click to open the highlighted app as a PullOver-style overlay;
@@ -8,27 +8,52 @@
 // Credits. Adapted from PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), which is based on PullOver by c1d3r (Will
 // Smillie). Both are GPL-3.0, and so is this file (see LICENSE next to it). Taken from PullOver Pro, with changes: the app
 // hosting (scene, presenter, keyboard), the window and slide-in panel, the recent/favorite app lookup, the close rules and
-// the SBCaptureHardwareButton recognizer-target trick.
+// the SBCaptureHardwareButton recognizer-target trick, now with a safe inherited isEqual: action for our own gestures.
 //
 // New here: the Camera Control click menu, the popup and the edge hold.
 //
-// What is confirmed on a phone and what is not: docs/camera-pop.md. The tweak logs one line at start, its errors, and one line
-// per hold at a screen edge; every line starts with "[CameraPop]".
+// What is confirmed on a phone and what is not: docs/camera-pop.md. The tweak logs one line at start and its errors;
+// edge-hold details are opt-in under "Log details". Every line starts with "[CameraPop]".
 
-const VERSION = "0.6.2";
+const VERSION = "0.6.3";
 const MARGIN = 50;                          // what stays visible of the screen beside an open app
 const ROW = 58, ICON = 42, POP_W = 72;      // popup: one app, its icon, the width of the column
 const CAMERA = "com.apple.camera";
 const EDGE_W = 48, EDGE_TOP = 0.05, EDGE_BOTTOM = 0.95, PULL = 36, STEP = 3;   // the strip at each side that takes the hold (width; top and bottom as fractions of the height), how far inward a hold is pulled to bring the menu out, and the movement under which a finger is not looked at again
 const POP_Y = 0.66, MENU_SECONDS = 20;      // where the popup sits (fraction of the height), and how long an idle menu stays
-const TARGET = "SBCaptureHardwareButton", ACTION = "_captureButtonGestureRecognizerAction:";
-const BACKDROP = "camerapop-backdrop", ICON_TAP = "camerapop-icon:", EDGE = "camerapop-edge:";      // name of our own recognizer; every other recognizer is iOS's Camera Control
+const TARGET = "SBCaptureHardwareButton", ACTION = "_captureButtonGestureRecognizerAction:", OWN_ACTION = "isEqual:"; // safe native fallback for our gestures
+const HARDWARE = "SBCaptureHardwareButtonFullPressRecognizer";      // iOS's own Camera Control recognizer (class name read from a phone log)
+const BACKDROP = "camerapop-backdrop", ICON_TAP = "camerapop-icon:", SLIDE = "camerapop-slide", EDGE = "camerapop-edge:";      // names of our own recognizers; the hardware path is identified by class, not by exclusion
 
 const bool = k => { const v = pref(k); return v === true || v === 1 || v === "true" || v === "1"; };
 // A setting that is missing or not a number is its default; every number stays inside the range of its slider.
 const num = (k, d, low, high) => { const v = pref(k), n = typeof v === "number" || (typeof v === "string" && v.trim() !== "") ? Number(v) : NaN; return clamp(isFinite(n) ? n : d, low, high); };
 const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 const L = (...a) => log("[CameraPop] " + a.map(x => String(x)).join(" "));
+const D = (...a) => { if (bool("detailLog")) L(...a); };     // app names and what the user typed only go to the log when asked for
+// Every step of a clean-up runs on its own: one that throws must not skip the ones after it.
+function safe(label, fn) { try { return fn(); } catch (e) { L(label, String(e)); return undefined; } }
+const pending = [];
+let releaseDepth = 0, releaseSweep = false;
+function release(label, fn) {
+  releaseDepth++;
+  try { fn(); } catch (e) { L(label, String(e)); pending.push({ label, fn }); }
+  finally { releaseDepth--; }
+}
+function retryReleases() {
+  if (releaseSweep || releaseDepth) return false;
+  releaseSweep = true;
+  try {
+    for (let turn = 0; turn < 3 && pending.length; turn++) {
+      const later = pending.splice(0);
+      for (const item of later) release(item.label, item.fn);
+    }
+  } finally {
+    releaseSweep = false;
+  }
+  if (pending.length) L(pending.length, "release(s) still pending; disabled until a later switch-on succeeds");
+  return !pending.length;
+}
 const shared = (name, accessor) => { const c = cls(name); return has(c, accessor || "sharedInstance") ? c.call(accessor || "sharedInstance") : null; };
 const has = (obj, sel) => !!obj && !!obj.call("respondsToSelector:", sel);
 const make = name => cls(name).alloc();
@@ -83,28 +108,34 @@ function stopHosting() {
   inTurn(unhost);
 }
 function unhost() {
-  endKeyboard();
+  safe("keyboard", endKeyboard);
   const h = hosted; hosted = null;
   if (!h) return;
-  if (on) after(0.4, unfitKeyboard); else unfitKeyboard();    // full size again once the keyboard is gone
-  if (h.view) h.view.removeFromSuperview();
-  h.presenter.deactivate();
-  h.presenter.invalidate();
+  safe("keyboard fit", () => { if (on) after(0.4, unfitKeyboard); else unfitKeyboard(); });    // full size again once the keyboard is gone
+  if (h.view) release("view", () => h.view.removeFromSuperview());
+  if (h.presenter) { release("presenter", () => h.presenter.deactivate()); release("presenter", () => h.presenter.invalidate()); }
   // Only if this tweak brought it forward, and not if it was opened for real since.
-  if (h.forward && h.app !== frontApp && h.scene.isValid()) setForeground(h.scene, false);
+  if (h.forward) release("scene", () => {
+    if (!h.scene.isValid()) return;
+    const current = currentFront();
+    if (!current.known) throw new Error("foreground unknown; scene release deferred");
+    if (current.app !== h.app) setForeground(h.scene, false);
+  });
 }
 // null while the app has no process yet. SpringBoard ends if it is asked to lock the keyboard to nothing.
 const focusTarget = scene => cls("SBKeyboardFocusTarget").call("targetForFBScene:", scene);
 function lockKeyboard(scene) {
   const focus = cls("UIApplication").sharedApplication().keyboardFocusController(), target = focusTarget(scene);
-  if (!target || !has(focus, "deferFromSBWindowScene:toTarget:lockReason:")) { L("no keyboard for", pinned); return null; }
+  if (!target || !has(focus, "deferFromSBWindowScene:toTarget:lockReason:")) { D("no keyboard for", pinned); return null; }
   const lock = focus.call("deferFromSBWindowScene:toTarget:lockReason:", ui.scene, target, cls("SBKeyboardFocusLockReason").transientOverlayOwningKeyboard());
   if (lock) whenGone(lock, "invalidate", 0);
   return lock;
 }
 // iOS draws the keyboard in a window of its own over the whole screen; the same scale and offset as the app's put it in its
 // place. They are animations that never end, so the window itself stays unchanged and SpringBoard can take them off.
-let keys = null;                            // the layer of the keyboard window while it is scaled
+const keyLayers = [];                      // every keyboard layer that carries our animations
+const KEY_PATHS = ["transform.scale", "transform.translation.x"];
+function stripKeys(layer) { for (const path of KEY_PATHS) release("keyboard", () => layer.call("removeAnimationForKey:", "camerapop." + path)); }
 function keyboardWindow() {
   const focus = cls("UIApplication").sharedApplication().keyboardFocusController();
   const input = has(focus, "inputUISceneController") && focus.inputUISceneController();
@@ -115,7 +146,9 @@ function fitKeyboard(window) {
   if (!hosted) return;
   window = window || keyboardWindow();
   if (!window) return;                      // made when an app first needs it: the hook below comes back
-  const layer = keys = window.layer();
+  const layer = window.layer();
+  while (keyLayers.length) stripKeys(keyLayers.pop());       // a new keyboard window: the one before goes back first
+  keyLayers.push(layer);
   for (const [path, value] of [["transform.scale", travel() / W], ["transform.translation.x", MARGIN / 2]]) {
     const a = cls("CABasicAnimation").call("animationWithKeyPath:", path);
     a.call("setFromValue:", value);
@@ -124,15 +157,12 @@ function fitKeyboard(window) {
     a.call("setRemovedOnCompletion:", false);
     layer.call("addAnimation:forKey:", a, "camerapop." + path);
   }
-  whenGone(layer, "removeAllAnimations", 0);
-  if (!hosted) { keys = layer; unfitKeyboard(); }             // closed in the meantime
+  // whenGone takes only a number as argument; removeAllAnimations would strip other tweaks' animations too.
+  if (!hosted) unfitKeyboard();                               // closed in the meantime
 }
 function unfitKeyboard() {
-  if (!keys || hosted) return;
-  const layer = keys;
-  keys = null;
-  for (const path of ["transform.scale", "transform.translation.x"]) layer.call("removeAnimationForKey:", "camerapop." + path);
-  if (hosted) fitKeyboard();                                  // opened in the meantime
+  if (!keyLayers.length || hosted) return;
+  while (keyLayers.length) stripKeys(keyLayers.pop());
 }
 hooked("SBInputUISceneController", "scenePresenter:didPresentScene:", (self, orig, presenter, scene) => {
   orig();
@@ -144,8 +174,9 @@ hooked("SBInputUISceneController", "scenePresenter:didPresentScene:", (self, ori
 });
 function endKeyboard() {
   if (!hosted || !hosted.keyboard) return;
-  hosted.keyboard.invalidate();
-  hosted.keyboard = null;
+  const lock = hosted.keyboard;
+  hosted.keyboard = null;                                     // gone from our books even if the release throws
+  release("keyboard focus", () => lock.invalidate());
 }
 function sceneOf(app) {
   const usual = shared("FBSceneManager").call("sceneWithIdentifier:", "sceneID:" + app + "-default");
@@ -158,13 +189,19 @@ function sceneOf(app) {
   return found;
 }
 function host(app, scene) {
-  const forward = !scene.settings().isForeground();
-  if (forward) setForeground(scene, true);
+  const h = hosted = { app, presenter: null, scene, forward: false, view: null, keyboard: null };
+  try {
+    const forward = !scene.settings().isForeground();
+    if (forward) { h.forward = true; setForeground(scene, true); }
+    return hostIn(h, app, scene);
+  } catch (e) { L("hosting", String(e)); unhost(); return false; }      // every step taken so far is taken back
+}
+function hostIn(h, app, scene) {
   const presenter = scene.uiPresentationManager().call("createPresenterWithIdentifier:", "izip.camerapop." + ++made);    // SpringBoard ends if a name is in use
-  if (!presenter) { if (forward) setForeground(scene, false); return false; }
-  hosted = { app, presenter, scene, forward, view: null, keyboard: null };
+  if (!presenter) { unhost(); return false; }
+  h.presenter = presenter;
   presenter.activate();
-  const view = hosted.view = presenter.presentationView();
+  const view = h.view = presenter.presentationView();
   if (!view) { unhost(); return false; }
   if (has(view, "setCurrentPresentationContext:")) {          // what modifyPresentationContext: does with its block's result
     const context = presenter.presentationContext().mutableCopy();
@@ -178,7 +215,6 @@ function host(app, scene) {
   view.call("setFrame:", [0, 0, travel(), H * scale]);
   view.call("setAlpha:", 0);
   ui.content.addSubview_(view);
-  const h = hosted;
   after(SETTLE, () => reveal(h, SETTLE));
   if (open && !h.keyboard) takeKeyboard();
   return true;
@@ -201,15 +237,18 @@ function say(text) { ui.message.setText_(text); ui.message.setHidden_(false); ui
 // An app that is not running has no scene, or an old one without a process: start it and look for up to 6 seconds.
 function waitForScene(app, id, attempt) {
   if (id !== openId || !open || hosted) return;
+  if (blocked()) { closeNow(); forceHide(); return; }
   const scene = sceneOf(app);
   if (id !== openId) return;                // closed while it was looking
   if (scene && focusTarget(scene) && host(app, scene)) return;
+  if (pending.length) { closeNow(); forceHide(); return; }
   if (attempt === 0) cls("UIApplication").sharedApplication().call("launchApplicationWithIdentifier:suspended:", app, true);
-  if (attempt >= 20) { L(app, scene ? "has a scene but no process" : "has no scene"); say("This app did not start. Open it once, then pop it again."); return; }
+  if (attempt >= 20) { D(app, scene ? "has a scene but no process" : "has no scene"); say("This app did not start. Open it once, then pop it again."); return; }
   after(0.3, () => inTurn(() => waitForScene(app, id, attempt + 1)));
 }
 function beginHosting() {
   if (hosted && !steps.length) return;
+  if (blocked()) { closeNow(); forceHide(); return; }
   ui.message.setHidden_(true); ui.symbol.setHidden_(true);
   if (frontApp === pinned) return say("This app is already open on screen, so it can't be pulled over right now.");
   ui.spinner.startAnimating();
@@ -231,8 +270,8 @@ function syncEdge() {
   // out: a recognizer that is switched off is cancelled, and a hidden strip may be too; the finger goes on sliding over the icons.
   const allowed = blocked() ? [] : edgeSides(), sides = (pop || open || closing) && !edge ? [] : allowed;
   const hold = num("edgeHold", 0.35, 0.2, 1), inApp = !!frontApp;
-  // In an app the hold is watched by a recognizer of the system gesture layer, which takes no touches from the app. On the
-  // Home Screen it is a strip of our own: that is where the system layer was not needed.
+  // In an app the hold is watched by a recognizer of the system gesture layer, configured not to cancel or delay app touches.
+  // Native arbitration is unverified. On the Home Screen it is a strip of our own.
   for (const e of ui.edges) {
     e.view.setHidden_(inApp || !sides.includes(e.side));
     if (e.hold !== hold) { e.hold = hold; e.g.setMinimumPressDuration_(hold); }
@@ -248,15 +287,17 @@ function syncEdge() {
 function syncWindow() {
   if (!ui) return;
   const strips = syncEdge();
-  const want = !!pop || open || closing || strips > 0;
+  const want = !blocked() && (!!pop || open || closing || strips > 0);
   if (ui.hidden === !want) return;
   ui.hidden = !want;
   ui.window.setHidden_(!want);
 }
 function openApp(app) {                     // the popup's result: this app as the overlay (replacing the one that is open)
+  if (blocked()) { closeNow(); forceHide(); return; }
   pinned = app;
   closing = false;
   if (open) stopHosting();
+  if (pending.length) { closeNow(); forceHide(); return; }
   open = true;
   syncWindow();
   animate(0.3, 2, () => move(1));
@@ -267,7 +308,7 @@ function close() {
   open = false;
   closing = true;
   const id = ++openId;
-  endKeyboard();
+  safe("keyboard", endKeyboard);
   animate(0.3, 2, () => move(0));
   after(0.32, () => {
     if (open || id !== openId) return;
@@ -280,13 +321,21 @@ function close() {
 function closeNow() {                       // no animation: the tweak was switched off, or the screen locked
   cc.ours = false; cc.id++; cc.waiting = false; cc.wait++; cc.menuTimer++; edge = null;
   open = false; closing = false;
-  stopHosting();
-  if (pop) { const p = pop; pop = null; dropPopup(p); }
-  fading.forEach(dropPopup); fading.clear();                  // their timers do not run while the tweak is off
-  if (ui) { ui.spinner.stopAnimating(); move(0); syncWindow(); }
+  safe("hosting", stopHosting);
+  safe("popup", () => { if (pop) { const p = pop; pop = null; dropPopup(p); } });
+  safe("popups", () => { fading.forEach(dropPopup); fading.clear(); });                  // their timers do not run while the tweak is off
+  if (ui) { safe("spinner", () => ui.spinner.stopAnimating()); safe("slide", () => move(0)); safe("window", syncWindow); }
+}
+// The last word when the tweak goes off: nothing of ours may keep the screen or take a touch, whatever failed before.
+function forceHide() {
+  if (!ui) return;
+  ui.hidden = true;
+  release("window", () => ui.window.setHidden_(true));
+  for (const e of ui.edges || []) release("strip", () => e.view.setHidden_(true));
+  if (ui.sys) { ui.sys.on = false; release("system hold", () => ui.sys.g.setEnabled_(false)); }
 }
 function closeAll() { hidePopup(); close(); }
-function dropPopup(p) { p.view.removeFromSuperview(); p.tag.removeFromSuperview(); }
+function dropPopup(p) { release("popup", () => p.view.removeFromSuperview()); release("popup", () => p.tag.removeFromSuperview()); }
 const iconOf = app => cls("UIImage").call("_applicationIconImageForBundleIdentifier:format:scale:", app, 2, device.scale);
 
 // ---- which apps ----
@@ -306,7 +355,7 @@ function readFavorites() {
     const at = names.indexOf(text.toLowerCase());
     if (at < 0) missing.push(text); else found.add(ids[at]);
   }
-  if (missing.length) L("no app called", missing.join(", "));
+  if (missing.length) { L(missing.length, "favorite(s) did not match an app"); D("no app called", missing.join(", ")); }
   return [...found];
 }
 const appCount = () => Math.round(num("count", 5, 2, 7));
@@ -347,7 +396,7 @@ function highlight(i) {
   tick();
 }
 function showPopup(side, at) {      // at: the height the menu is centred on (the finger); by default lower on the screen
-  if (pop || !ui) return false;
+  if (pop || blocked()) return false;
   side = side < 0 ? -1 : 1;                                 // 1: at the right edge, -1: at the left
   const apps = candidates();
   if (!apps.length) { L("no apps to show"); return false; }
@@ -369,6 +418,7 @@ function showPopup(side, at) {      // at: the height the menu is centred on (th
     }
     return icon;
   });
+  if (bool("tapIcons")) gesture("UIPanGestureRecognizer", SLIDE, view);       // a new drag along the list, after the first finger was lifted
   const tag = make("UIView").call("initWithFrame:", [tagX, y, 170, 30]);
   tag.setBackgroundColor_(color("secondarySystemBackgroundColor").call("colorWithAlphaComponent:", 0.92));
   tag.layer().call("setCornerRadius:", 15);
@@ -410,10 +460,27 @@ function hidePopup() {
 // start to end and never reaches iOS; any other press goes to iOS untouched.
 // One Camera Control press at a time: id changes when it ends, so that the timers of an earlier one do nothing.
 const cc = { ours: false, id: 0, key: null, t0: 0, second: false, opening: false, inMenu: false, done: false, waiting: false, wait: 0, menuTap: 0, menuPrev: -1, menuTimer: 0 };
-function blocked() {
+// A call or the lock screen ends whatever is in progress: nothing is done with a menu or a hold that was begun before it.
+function interrupted() {
   const m = shared("SBLockScreenManager"), phone = shared("SBTelephonyManager", "sharedTelephonyManager");
-  return !on || !ui || landscape || !frontKnown || frontApp === CAMERA || (m && m.isUILocked()) || (has(phone, "incomingCallExists") && phone.incomingCallExists());
+  return !!((m && m.isUILocked()) || (has(phone, "incomingCallExists") && phone.incomingCallExists()));
 }
+function blocked() {
+  if (!on || !ui || !safeHooks || releaseDepth || releaseSweep || !!pending.length || landscape || !frontKnown || frontApp === CAMERA) return true;
+  try { return interrupted(); } catch (e) { L("interruption", String(e)); return true; }
+}
+// There is no verified call-state hook on this iOS version. A bounded once-a-second check withdraws idle overlays and edge
+// strips, which otherwise would wait for the next touch (or remain up indefinitely while a call is in progress).
+let wasInterrupted = false;
+every(1, () => {
+  if (!on || !ui) return;
+  safe("interruption", () => {
+    const now = interrupted();
+    if (now) { if (open || pop || edge) closeNow(); syncWindow(); }
+    else if (wasInterrupted) syncWindow();
+    wasInterrupted = now;
+  });
+});
 const doubleTime = () => num("doubleTime", 0.45, 0.25, 0.8);
 function pressKey(r) { try { const k = r.call("pressDownTimestamp"); return k === null || k === undefined ? null : String(k); } catch (e) { return null; } }
 function cameraControl(r) {
@@ -421,7 +488,7 @@ function cameraControl(r) {
   if (state === 1) {
     const key = pressKey(r);
     if (cc.ours && (key ? key === cc.key : Date.now() - cc.t0 < 1500)) return true;
-    if (blocked()) { cc.ours = false; cc.waiting = false; cc.wait++; return false; }      // iOS has this press; a click still waiting is not also answered here
+    if (blocked()) { cc.ours = false; cc.waiting = false; cc.wait++; if ((pop || open) && interrupted()) closeAll(); return false; }      // iOS has this press; a click still waiting is not also answered here
     try { begin(key); } catch (e) { cc.ours = false; throw e; }       // not ours after all: iOS gets the whole press
     return true;
   }
@@ -449,6 +516,7 @@ function beginInMenu(id) {
   }
   after(num("openHold", 0.7, 0.4, 2), () => {
     if (!cc.ours || cc.id !== id || !pop || cc.done) return;
+    if (blocked()) { cc.done = true; return closeAll(); }       // a call or the lock screen came in while the button was held
     cc.done = true;
     const app = pop.apps[pop.index];
     hidePopup();
@@ -487,26 +555,50 @@ function shortPress() {
   cls("UIApplication").sharedApplication().call("launchApplicationWithIdentifier:suspended:", CAMERA, false);
 }
 
-// A script can't make a class, so our recognizers call a method of one SpringBoard already has. The object is only ever a
-// target. The recognizer's name says whose it is: iOS's own Camera Control recognizers have another name and are handled above.
-hooked(TARGET, ACTION, (self, orig, recognizer) => {
+// Our recognizers call the harmless inherited isEqual: on a button target; the hardware hook below is only for iOS's own
+// full-press recognizer. A missing hook or a switched-off tweak never passes our gestures to the native Camera Control action.
+// Only the recognizer this tweak made, and iOS's own Camera Control recognizer, are looked at: another tweak's recognizers (PullOver's
+// "tap", "pan" and "hold" end in this action too) go on to the original untouched.
+function isHardware(r) {
+  try {
+    const c = cls(HARDWARE);
+    return !!c && !!r.call("isKindOfClass:", c);              // unknown iOS variant: leave its press with iOS, never guess
+  } catch (e) { return false; }
+}
+const actionHooked = hooked(TARGET, ACTION, (self, orig, recognizer) => {
   let name = null;
   try { name = recognizer.name(); } catch (e) { name = null; }
-  if (name && name.startsWith("camerapop-")) {   // ours; an error must end here: iOS's own method would take SpringBoard down with our recognizer
-    try { touched(name, recognizer); } catch (e) { L(name, String(e)); }
-    return;
-  }
+  // Our recognizers have a different native target action, never this Camera Control selector.
   let took = false;
-  try { took = cameraControl(recognizer); } catch (e) { L("camera control", String(e)); took = false; }
+  try { took = isHardware(recognizer) && cameraControl(recognizer); } catch (e) { L("camera control", String(e)); took = false; }
   if (!took) return orig();
+});
+// An owned recognizer calls the inherited, harmless isEqual: on our otherwise-unused button object. When jinsb deactivates hooks
+// before onSwitch(false), or its name cannot be read, the native isEqual: merely returns false instead of receiving a gesture in
+// iOS's Camera Control action. The hook is installed only on this button class, not on NSObject or other tweaks' targets.
+const ownHooked = hooked(TARGET, OWN_ACTION, (self, orig, r) => {
+  let name = null;
+  try { name = r.name(); } catch (e) { return orig(); }
+  if (!name || !name.startsWith("camerapop-")) return orig();
+  try { touched(name, r); } catch (e) { L(name, String(e)); }
+  return true;
 });
 
 // ---- taps and holds on our own views ----
 function touched(name, r) {
+  if ((pop || open) && name !== BACKDROP && interrupted()) return closeAll();      // a call came in: the menu does not wait for a tap
   if (name === BACKDROP) return closeAll();
+  if (name === SLIDE) return dragged(r);
   if (name.startsWith(ICON_TAP)) return tappedIcon(Number(name.slice(ICON_TAP.length)), r);
   if (name === EDGE + "S") return heldInApp(r);
   if (name.startsWith(EDGE)) return heldEdge(name.slice(EDGE.length) === "L" ? "L" : "R", r);
+}
+// A finger put down again on the open list: the icon under it grows and its name follows. Letting go opens nothing; tap.
+function dragged(r) {
+  const state = r.state();
+  if (state !== 1 && state !== 2) return;
+  const at = r.call("locationInView:", ui.window);
+  slideOver(Number(at[0]), Number(at[1]));
 }
 function tappedIcon(i, r) {
   if (r.state() !== 3 || !pop || !bool("tapIcons")) return;
@@ -519,13 +611,14 @@ function tappedIcon(i, r) {
 // Hold at the edge, then pull inward: the same menu comes out on that side. Letting go leaves it there to tap an icon.
 function holdBegan(side, x, y, where, view) {
   edge = { side, x0: x, lx: x, ly: y, done: false, view };
-  L("edge hold", side, "at", Math.round(x), Math.round(y), where, "front:", frontApp || "Home Screen");
+  D("edge hold", side, "at", Math.round(x), Math.round(y), where, "front:", frontApp || "Home Screen");
   tick();
 }
 function endHold() { edge = null; syncWindow(); }            // the finger is up: the strip or the system hold may go now
 function holdMoved(side, state, x, y) {
   if (!edge || edge.side !== side) return;
   if (state >= 3) return endHold();
+  if (interrupted()) { endHold(); return closeAll(); }
   if (state !== 2 || (Math.abs(x - edge.lx) < STEP && Math.abs(y - edge.ly) < STEP)) return;      // touch events come many times a second
   edge.lx = x; edge.ly = y;
   if (edge.done) return slideOver(x, y);
@@ -563,7 +656,7 @@ function heldInApp(r) {                                      // a still hold any
     const view = r.view(), at = r.call("locationInView:", view), x = Number(at[0]), y = Number(at[1]);
     const side = x <= EDGE_W ? "L" : x >= W - EDGE_W ? "R" : null;
     if (!side || !edgeSides().includes(side) || y < H * EDGE_TOP || y > H * EDGE_BOTTOM) {
-      if (looked++ < 3) L("hold in an app at", Math.round(x), Math.round(y), "is not at a chosen edge (screen", Math.round(W), "x", Math.round(H) + ")");
+      if (looked++ < 3) D("hold in an app at", Math.round(x), Math.round(y), "is not at a chosen edge (screen", Math.round(W), "x", Math.round(H) + ")");
       return;
     }
     return holdBegan(side, x, y, "system", view);
@@ -577,7 +670,7 @@ function heldInApp(r) {                                      // a still hold any
 
 // ---- window ----
 function gesture(kind, name, view) {
-  const g = make(kind).call("initWithTarget:action:", ui.target, ACTION);
+  const g = make(kind).call("initWithTarget:action:", ui.target, OWN_ACTION);
   g.setName_(name);
   view.addGestureRecognizer_(g);
   return g;
@@ -591,13 +684,13 @@ function layout() {
   ui.symbol.call("setFrame:", [travel() / 2 - 60, height / 2 - 120, 120, 120]);
   ui.message.call("setFrame:", [16, height / 2 + 20, travel() - 32, 80]);
 }
-// A recognizer of the system gesture layer (the one the keyboard swipes of jinsb's ClipLog use) sees touches in every app and takes
-// none from them: it does not cancel or delay them, and it begins only after a hold that has hardly moved.
+// A recognizer of the system gesture layer (the one jinsb's ClipLog uses) is configured not to cancel or delay app touches;
+// actual gesture arbitration is unverified. It begins only after a hold that has hardly moved.
 function makeSystemHold() {
   try {
     const manager = has(cls("_UISystemGestureManager"), "sharedInstance") ? cls("_UISystemGestureManager").sharedInstance() : null, screen = cls("UIScreen").mainScreen();
     if (!has(manager, "addGestureRecognizer:toDisplayWithIdentity:") || !has(screen, "displayIdentity")) return L("no system gesture manager: the edge hold works on the Home Screen only");
-    const g = make("UILongPressGestureRecognizer").call("initWithTarget:action:", ui.target, ACTION);
+    const g = make("UILongPressGestureRecognizer").call("initWithTarget:action:", ui.target, OWN_ACTION);
     g.setName_(EDGE + "S");
     g.setCancelsTouchesInView_(false); g.setDelaysTouchesBegan_(false); g.setDelaysTouchesEnded_(false);
     g.setAllowableMovement_(14);
@@ -609,6 +702,11 @@ function makeSystemHold() {
 }
 function build() {
   if (ui) return;
+  // Script.m's fallback engine can go away while its native views and keyboard animations stay in SpringBoard.
+  // newClass is exposed only by the resident engine (resident.js); refuse to host if resident mode is unavailable.
+  if (typeof newClass !== "function") return L("resident jinsb engine required; nothing was changed.");
+  // All hooks required to identify presses, our own gestures, lock/front-app and orientation changes must be present.
+  if (!safeHooks) return L("a hook this tweak depends on is missing: nothing was changed.");
   if (!cls(TARGET)) return L(TARGET, "does not exist: this iPhone may have no Camera Control, or iOS renamed it. Nothing was changed.");
   const app = cls("UIApplication").sharedApplication(), scene = app.windowSceneManager().embeddedDisplayWindowScene();
   if (!scene) return L("no window scene");
@@ -664,32 +762,40 @@ function build() {
   window.addSubview_(ui.pop);
   ui.haptic = make("UIImpactFeedbackGenerator").call("initWithStyle:", 1);
   layout();
-  landscape = app.activeInterfaceOrientation() >= 3;
+  landscape = true;
+  const o = safe("orientation", () => Number(app.activeInterfaceOrientation()));
+  if (o === 1 || o === 2 || o === 3 || o === 4) landscape = o >= 3;
   probeFront(app);
   L("ready", VERSION);
 }
 // A guess: SpringBoard's own accessibility code asks for the app in front this way. If it is missing, the first change of the
 // front app fills it in, and until then Camera Control is left to iOS.
 function probeFront(app) {
-  try {
-    if (!has(app, "_accessibilityFrontMostApplication")) return;
-    const front = app.call("_accessibilityFrontMostApplication");
-    frontApp = has(front, "bundleIdentifier") ? front.bundleIdentifier() : null;
-    frontKnown = true;
-  } catch (e) { L("front app", String(e)); }
+  frontApp = null; frontKnown = false;                        // unknown until this says otherwise: Camera Control stays iOS's
+  try { const current = currentFront(app); frontApp = current.app; frontKnown = current.known; }
+  catch (e) { L("front app", String(e)); }
+}
+function currentFront(app) {
+  app = app || cls("UIApplication").sharedApplication();
+  if (!has(app, "_accessibilityFrontMostApplication")) return { known: false, app: null };
+  const front = app.call("_accessibilityFrontMostApplication");
+  if (!front) return { known: true, app: null };
+  if (!has(front, "bundleIdentifier")) return { known: false, app: null };
+  const id = front.bundleIdentifier();
+  return typeof id === "string" && id.length ? { known: true, app: id } : { known: false, app: null };
 }
 // ---- when to close ----
 function hooked(cname, sel, fn) {
-  try { if (hook(cname, sel, fn) === false) L("hook failed:", cname, sel); } catch (e) { L("hook error:", cname, sel, String(e)); }
+  try { if (hook(cname, sel, fn) === false) { L("hook failed:", cname, sel); return false; } return true; } catch (e) { L("hook error:", cname, sel, String(e)); return false; }
 }
-hooked("SBLockStateAggregator", "_updateLockState", (self, orig) => {
+const lockHooked = hooked("SBLockStateAggregator", "_updateLockState", (self, orig) => {
   orig();
   try { if (ui && self.lockState() !== 0 && (open || pop)) closeNow(); syncWindow(); } catch (e) { L("lock", String(e)); }
 });
 // SBWallpaperController is told about every rotation.
-hooked("SBWallpaperController", "activeInterfaceOrientationDidChangeToOrientation:willAnimateWithDuration:fromOrientation:", (self, orig, to) => {
+const turnHooked = hooked("SBWallpaperController", "activeInterfaceOrientationDidChangeToOrientation:willAnimateWithDuration:fromOrientation:", (self, orig, to) => {
   orig();
-  landscape = to >= 3;
+  landscape = to !== 1 && to !== 2;                      // unknown orientation is blocked too
   try { if (ui && landscape && (open || pop)) closeAll(); syncWindow(); } catch (e) { L("rotation", String(e)); }
 });
 // As the trip home starts, together with iOS's own animation. unlockedEnvironmentMode 1 = Home Screen.
@@ -704,10 +810,14 @@ hooked("SBFluidSwitcherViewController", "layoutStateTransitionCoordinator:transi
     if (from > 1 && to > 1 && from !== to) close();           // between an app and the App Switcher
   } catch (e) { L("transition", String(e)); }
 });
-hooked("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
+const frontHooked = hooked("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
   orig();
+  frontKnown = false; frontApp = null;                   // never use the previous app after a failed native read
   try {
-    frontApp = has(display, "bundleIdentifier") ? display.bundleIdentifier() : null;
+    if (display && !has(display, "bundleIdentifier")) { closeNow(); forceHide(); return; }
+    const id = display ? display.bundleIdentifier() : null;
+    if (display && (typeof id !== "string" || !id.length)) { closeNow(); forceHide(); return; }
+    frontApp = id;
     frontKnown = true;
     hidePopup();                                              // it lists the apps of the one it was called in
     syncWindow();
@@ -716,34 +826,36 @@ hooked("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
     if (frontApp) return;
     // Going home sends every app to the background, the pulled-over one too: attach it again.
     after(0.5, () => { if (open) { stopHosting(); beginHosting(); } });
-  } catch (e) { L("front display", String(e)); }
+  } catch (e) { L("front display", String(e)); closeNow(); forceHide(); }
 });
 hooked("SBControlCenterController", "_willPresent", (self, orig) => { try { if (open || pop) closeAll(); } catch (e) { L("control center", String(e)); } orig(); });
 hooked("SBCoverSheetPresentationManager", "_prepareForPresentationTransitionForUserGesture:", (self, orig) => { try { if (open || pop) closeAll(); } catch (e) { L("cover sheet", String(e)); } orig(); });
 hooked("SBApplication", "_didExitWithContext:", (self, orig) => { orig(); try { if (open && hosted && self.bundleIdentifier() === pinned) close(); } catch (e) { L("app exit", String(e)); } });
 
-// Link buttons: a switch in Settings works as a button. Turning it on opens the link; the switch is put back off where jinsb allows it.
-const LINKS = { openSite: "https://isaaczipperstein.com/", openX: "https://x.com/AplAddict" };
-const linkSeen = { openSite: !!pref("openSite"), openX: !!pref("openX") };
-function openLinks() {
-  for (const key in LINKS) {
-    try {
-      const now = !!pref(key), was = linkSeen[key];
-      linkSeen[key] = now;
-      if (!now || was) continue;
-      const url = cls("NSURL").call("URLWithString:", LINKS[key]);
-      if (url) cls("UIApplication").sharedApplication().call("openURL:options:completionHandler:", url, {}, null);
-      if (typeof setPref === "function") { linkSeen[key] = false; setPref(key, false); }
-    } catch (e) { L("link", String(e)); }
-  }
+const safeHooks = actionHooked && ownHooked && lockHooked && frontHooked && turnHooked;
+onPrefs(() => { favorites = null; try { syncWindow(); } catch (e) { L("settings", String(e)); } });
+// Switched on again: while it was off the hooks only passed calls on, so the front app, the orientation and any press in progress are
+// not what they were. They are read again, and until they are known Camera Control is iOS's.
+function resume() {
+  cc.ours = false; cc.waiting = false; cc.wait++; cc.id++; cc.menuTimer++; cc.menuTap = 0; edge = null;
+  if (!ui) { if (!initializationAttempted) initialize(); return; }
+  const app = cls("UIApplication").sharedApplication();
+  landscape = true;                                               // if orientation cannot be read, nothing may take a press or touch
+  safe("orientation", () => { const o = Number(app.activeInterfaceOrientation()); if (o !== 1 && o !== 2 && o !== 3 && o !== 4) throw new Error("unknown orientation"); landscape = o >= 3; });
+  probeFront(app);
+  if (!retryReleases()) return forceHide();
+  syncWindow();
 }
-
-onPrefs(() => { openLinks(); favorites = null; try { syncWindow(); } catch (e) { L("settings", String(e)); } });
 onSwitch(value => {
   on = !!value;
-  try { if (!on) { closeNow(); unfitKeyboard(); } syncWindow(); } catch (e) { L("switch", String(e)); }
+  if (!on) { safe("close", closeNow); safe("keyboard", unfitKeyboard); safe("window", syncWindow); safe("hide", forceHide); retryReleases(); }
+  else safe("resume", resume);
 });
-after(1, () => {
-  try { build(); } catch (e) { ui = null; return L("build", String(e)); }      // half built: nothing of it is used
+let initializationAttempted = false;
+function initialize() {
+  if (!on || initializationAttempted) return;
+  initializationAttempted = true;
+  try { build(); } catch (e) { L("build", String(e)); forceHide(); ui = null; return; }      // a half-built window is hidden before any reference is dropped
   try { syncWindow(); } catch (e) { L("build", String(e)); }
-});
+}
+after(1, initialize);

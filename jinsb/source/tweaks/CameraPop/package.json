@@ -1,15 +1,15 @@
 {
   "id": "izip.camera-pop",
-  "name": "Camera Pop (Beta)",
-  "version": "0.6.2",
+  "name": "Camera Pop",
+  "version": "0.6.3",
   "author": "IZIP (AplAddict)",
   "section": "System",
   "only": "bar",
-  "description": "Beta. Double click Camera Control and your recent apps pop out at the right edge; single clicks move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. Tap an icon to open it. Optionally hold at the screen edge and pull inward to bring the menu out. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0.",
+  "description": "Experimental. Double click Camera Control and your recent apps pop out at the right edge; single clicks move the highlight, hold a click to open the highlighted app as a PullOver-style overlay, double click again to close. Tap an icon to open it. Optionally hold at the screen edge and pull inward to bring the menu out. No on-screen handle. Based on PullOver Pro 1.1.2 by Jond_ie (github.com/Jond-ie/jinsb-repo), original PullOver by c1d3r (Will Smillie), GPL-3.0.",
   "prefs": [
     {
       "kind": "note",
-      "title": "Double click Camera Control: the apps pop out. Single clicks move the highlight on, or tap an icon. Hold a click to open the highlighted app over the one you are in. Double click again to close the menu. One click alone opens Camera as usual, after a short wait. Optional: hold at the edge of the screen and pull inward to bring the same menu out; slide the finger over the icons and the one under it grows, then tap it."
+      "title": "Double click Camera Control: the apps pop out. Single clicks move the highlight on, or tap an icon. Hold a click to open the highlighted app over the one you are in. Double click again to close the menu. One click alone opens the Camera app after a short wait (it does not follow your Camera Control settings). Optional: hold at the edge of the screen and pull inward to bring the same menu out; slide the finger over the icons and the one under it grows, then tap it."
     },
     {
       "key": "source",
@@ -123,20 +123,10 @@
       "default": true
     },
     {
-      "key": "openSite",
-      "title": "Open isaaczipperstein.com",
+      "key": "detailLog",
+      "title": "Log details (app names, for a bug report)",
       "kind": "switch",
       "default": false
-    },
-    {
-      "key": "openX",
-      "title": "Open @AplAddict on X",
-      "kind": "switch",
-      "default": false
-    },
-    {
-      "kind": "note",
-      "title": "The two switches above are buttons: flip one and the link opens, then it switches itself off. By IZIP (AplAddict)."
     }
   ]
 }

@@ -40,7 +40,15 @@ function makeWorld(opts) {
   const sceneFor = app => fake("scene:" + app, {
     isValid: true, contentState: 2, contentState_: 2,
     settings: () => fake("settings", { isForeground: false, mutableCopy: () => fake("msettings") }),
-    uiPresentationManager: () => fake("uipm", { "createPresenterWithIdentifier:": id => { world.presenters.push({ app, id }); return fake("presenter", { presentationView: () => fake("pview", { __responds: ["setCurrentPresentationContext:"] }), presentationContext: () => fake("ctx", { mutableCopy: () => fake("mctx") }) }); } })
+    "updateSettings:withTransitionContext:": () => {
+      const last = calls.filter(c => c.sel === "setForeground:").at(-1);
+      if (last && last.args[0] === false && opts.failSceneBackground > 0) { opts.failSceneBackground--; throw new Error("background failed"); }
+    },
+    uiPresentationManager: () => fake("uipm", { "createPresenterWithIdentifier:": id => { world.presenters.push({ app, id }); return fake("presenter", Object.assign({
+      presentationView: () => fake("pview", { __responds: ["setCurrentPresentationContext:"] }),
+      presentationContext: () => fake("ctx", { mutableCopy: () => fake("mctx") }),
+      invalidate: () => { if (opts.onInvalidate) opts.onInvalidate(world); if ((opts.presenterThrows || []).includes("invalidate")) throw new Error("boom invalidate"); }
+    }, (opts.presenterThrows || []).filter(m => m !== "invalidate").reduce((o, m) => { o[m] = () => { throw new Error("boom " + m); }; return o; }, {}))); } })
   });
   const classes = {
     UIApplication: fake("UIApplication", {
@@ -81,10 +89,10 @@ function makeWorld(opts) {
   world.recognizers = recognizers;
   const app = fake("app", {
     windowSceneManager: () => fake("wsm", { embeddedDisplayWindowScene: () => fake("dscene", { screen: () => fake("screen", { bounds: () => [0, 0, W, H] }) }) }),
-    activeInterfaceOrientation: () => world.state.orient,
-    keyboardFocusController: () => opts.keyboard ? fake("kfc", { "deferFromSBWindowScene:toTarget:lockReason:": () => fake("lock"), inputUISceneController: () => fake("isc", { hostingWindow: () => fake("kwin", { layer: () => fake("klayer") }) }) }) : fake("kfc0"),
+    activeInterfaceOrientation: () => { if (world.state.throwOrient) throw new Error("orientation unavailable"); return world.state.orient; },
+    keyboardFocusController: () => opts.keyboard ? fake("kfc", { "deferFromSBWindowScene:toTarget:lockReason:": () => fake("lock", opts.keyboardLockThrows ? { invalidate: () => { throw new Error("focus release"); } } : {}), inputUISceneController: () => fake("isc", { hostingWindow: () => fake("kwin", { layer: () => fake("klayer") }) }) }) : fake("kfc0"),
     __responds: opts.noProbe ? ["captureHardwareButton"] : ["_accessibilityFrontMostApplication", "captureHardwareButton"],
-    _accessibilityFrontMostApplication: () => frontState.app ? fake("front", { __responds: ["bundleIdentifier"], bundleIdentifier: () => frontState.app }) : null,
+    _accessibilityFrontMostApplication: () => frontState.app ? fake("front", opts.frontWeird ? {} : { __responds: ["bundleIdentifier"], bundleIdentifier: () => frontState.app }) : null,
     captureHardwareButton: () => fake("capbtn", { _ivarDescription: () => "_recognizer (id)\n_clicks (int)\n_other", "valueForKey:": () => 1 }),
     "launchApplicationWithIdentifier:suspended:": (id, s) => { world.launched.push([id, s]); return true; },
     sceneManager: () => fake("scenemgr", { "externalApplicationSceneHandlesForBundleIdentifiers:": () => fake("handles", { allObjects: () => [] }) })
@@ -95,9 +103,10 @@ function makeWorld(opts) {
     pref: k => prefs[k], setPref: (k, v) => { prefs[k] = v; },
     log: s => logs.push(String(s)),
     device: { scale: 3, model: "iPhone" },
-    hook: (c, s, fn) => { hooks[c + " " + s] = (self, orig, ...a) => active ? fn(self, orig, ...a) : orig(); if (opts.failHook === s) return false; return true; },
+    newClass: opts.noResident ? undefined : () => fake("customClass"),
+    hook: (c, s, fn) => { if (opts.throwHook === s) throw new Error("no such class"); if (opts.failHook === s) return false; hooks[c + " " + s] = (self, orig, ...a) => active ? fn(self, orig, ...a) : orig(); return true; },
     after: (sec, fn) => { timers.push({ at: clock + sec * 1000, fn, seq: seq++ }); },
-    every: () => () => {},
+    every: (sec, fn) => { let stopped = false; const repeat = () => { if (stopped) return; if (active) fn(); timers.push({ at: clock + sec * 1000, fn: repeat, seq: seq++, always: true }); }; timers.push({ at: clock + sec * 1000, fn: repeat, seq: seq++, always: true }); return () => { stopped = true; }; },
     whenGone: (o, sel, arg) => { world.gone.push({ o, sel, arg }); },
     onPrefs: fn => { world.onPrefs = fn; },
     onSwitch: fn => { world.onSwitch = v => { active = !!v; fn(v); }; },
@@ -109,26 +118,29 @@ function makeWorld(opts) {
     for (;;) {
       timers.sort((a, b) => a.at - b.at || a.seq - b.seq);
       if (!timers.length || timers[0].at > end) break;
-      const t = timers.shift(); clock = Math.max(clock, t.at); if (active) t.fn();
+      const t = timers.shift(); clock = Math.max(clock, t.at); if (active || t.always) t.fn();
     }
     clock = end;
   };
   new Function(...Object.keys(env), SRC)(...Object.values(env));
+  if (opts.earlyOff) world.onSwitch(false);
   world.advance(1.1);                                   // build() runs after a second
   const action = world.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"];
+  const ownedAction = world.hooks["SBCaptureHardwareButton isEqual:"];
   let origCalls = 0;
   world.origCalls = () => origCalls;
   // A recognizer of iOS's own: the state and what it answers are set by the test.
   world.ios = (state, extra) => {
     extra = extra || {};
-    const r = fake("ioslikeRecognizer", Object.assign({ state: state, name: null }, extra));
+    const r = fake("ioslikeRecognizer", Object.assign({ state: state, name: null, "isKindOfClass:": () => !opts.missing || !opts.missing.includes("SBCaptureHardwareButtonFullPressRecognizer") }, extra));
     origCalls0 = origCalls;
     action("self", () => { origCalls++; }, r);
   };
   let origCalls0 = 0;
   world.press = (state, extra) => { const before = origCalls; world.ios(state, extra); return origCalls - before; };   // how many times iOS's own method was reached
-  world.ours = name => { const rec = recognizers.find(r => r.name === name); const o = fake("ours", { name: name, state: 3 }); const before = origCalls; action("self", () => { origCalls++; }, o); return origCalls - before; };
-  world.deliver = (rec, state, x, y) => { const o = fake("ours", { name: rec.name, state: state, "locationInView:": () => [x === undefined ? 0 : x, y === undefined ? 400 : y] }); const before = origCalls; action("self", () => { origCalls++; }, o); return origCalls - before; };
+  world.foreign = (name, state) => { const r = fake("foreignRecognizer", { state, name, "isKindOfClass:": () => false }); const before = origCalls; action("self", () => { origCalls++; }, r); return origCalls - before; };
+  world.ours = name => { const rec = recognizers.find(r => r.name === name); const o = fake("ours", { name: name, state: 3 }); const before = origCalls; ownedAction("self", () => { origCalls++; return false; }, o); return origCalls - before; };
+  world.deliver = (rec, state, x, y) => { const o = fake("ours", { name: rec.name, state: state, "locationInView:": () => [x === undefined ? 0 : x, y === undefined ? 400 : y] }); const before = origCalls; ownedAction("self", () => { origCalls++; return false; }, o); return origCalls - before; };
   world.touch = (name, state, x, y) => {
     const rec = recognizers.find(r => r.name === name);
     if (rec && !rec.enabled) return 0;                   // switched off: no touches
@@ -165,26 +177,7 @@ check("package has the requested id, version and credits", () => {
 check("no webhook or secret value is in the tweak", () => { assert.ok(!/discord(app)?\.com\/api\/webhooks|hooks\.slack|https?:\/\/[^\s"']*token/i.test(SRC + JSON.stringify(PKG))); });
 check("no slide, diagnostics or self-test code or settings are left", () => {
   assert.ok(!/_dynamicButtons|translationInView|selfTest|diagnostics|logOnly|autoCycle|slideStep|reverseSlide|holdDelay|stepSeconds|"trigger"/.test(SRC + JSON.stringify(PKG)));
-  assert.deepStrictEqual(PKG.prefs.filter(p => p.key).map(p => p.key), ["source", "count", "favorites", "doubleTime", "closeTime", "openHold", "menuDouble", "shortPress", "tapIcons", "edge", "edgeHold", "haptics", "closeOnHome", "openSite", "openX"]);
-});
-
-// ---- link buttons ----
-check("a link switch turned on opens its address once and is put back off", () => {
-  const w = makeWorld({});
-  const opened = () => w.calls.filter(c => c.sel === "openURL:options:completionHandler:").length;
-  const urls = () => w.calls.filter(c => c.obj === "NSURL" && c.sel === "URLWithString:").map(c => c.args[0]);
-  w.onPrefs();
-  assert.strictEqual(opened(), 0, "nothing opens without a flip");
-  w.prefs.openSite = true; w.onPrefs();
-  assert.deepStrictEqual(urls(), ["https://isaaczipperstein.com/"]); assert.strictEqual(opened(), 1); assert.strictEqual(w.prefs.openSite, false);
-  w.onPrefs(); assert.strictEqual(opened(), 1, "a settings change later does not open it again");
-  w.prefs.openX = true; w.onPrefs();
-  assert.deepStrictEqual(urls(), ["https://isaaczipperstein.com/", "https://x.com/AplAddict"]); assert.strictEqual(opened(), 2); assert.strictEqual(w.prefs.openX, false);
-});
-check("a link that fails to open is logged and nothing else breaks", () => {
-  const w = makeWorld({ prefs: { edge: "Off" } });
-  w.prefs.openSite = true; w.prefs.edge = "Off";
-  assert.doesNotThrow(() => w.onPrefs());
+  assert.deepStrictEqual(PKG.prefs.filter(p => p.key).map(p => p.key), ["source", "count", "favorites", "doubleTime", "closeTime", "openHold", "menuDouble", "shortPress", "tapIcons", "edge", "edgeHold", "haptics", "closeOnHome", "detailLog"]);
 });
 
 // ---- start ----
@@ -200,6 +193,30 @@ check("a missing class or a failing hook is logged, not thrown", () => {
   assert.ok(w.hasLog("does not exist"), w.logs.join("\n"));
   const v = makeWorld({ failHook: "_captureButtonGestureRecognizerAction:" });
   assert.ok(v.hasLog("hook failed"));
+});
+check("a failed Camera Control action hook builds nothing: no window, no recognizer that could reach iOS's own method", () => {
+  const v = makeWorld({ failHook: "_captureButtonGestureRecognizerAction:" });
+  assert.strictEqual(v.recognizers.length, 0, "recognizers made: " + v.recognizers.map(r => r.name)); assert.ok(!v.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"], "no hook, so no interception");
+  assert.ok(!v.windowHidden.length && !v.hasLog("ready"), v.logs.join(" | ")); assert.ok(v.hasLog("nothing was changed"));
+});
+check("a failed safe native action hook builds no own recognizer", () => {
+  const w = makeWorld({ failHook: "isEqual:" }); assert.strictEqual(w.recognizers.length, 0); assert.ok(w.hasLog("hook failed"));
+});
+check("nonresident engine does not build native views or recognizers that could outlive it", () => {
+  const w = makeWorld({ noResident: true }); assert.strictEqual(w.recognizers.length, 0); assert.ok(!w.windowHidden.length); assert.ok(w.hasLog("resident jinsb engine required"));
+});
+check("a failed front app or orientation tracking hook builds nothing", () => {
+  for (const s of ["frontDisplayDidChange:", "activeInterfaceOrientationDidChangeToOrientation:willAnimateWithDuration:fromOrientation:"]) {
+    const w = makeWorld({ failHook: s }); assert.strictEqual(w.recognizers.length, 0, s); assert.ok(w.hasLog("hook failed"));
+  }
+});
+check("a failed lock hook builds nothing either: a lock would go unnoticed", () => {
+  const v = makeWorld({ failHook: "_updateLockState" });
+  assert.strictEqual(v.recognizers.length, 0); assert.ok(!v.hasLog("ready")); assert.ok(v.hasLog("hook failed"));
+});
+check("a hook that throws while being installed also counts as failed", () => {
+  const v = makeWorld({ throwHook: "_updateLockState" });
+  assert.strictEqual(v.recognizers.length, 0); assert.ok(v.hasLog("hook error"));
 });
 check("a normal session logs nothing beyond the start line", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1); tap(w, 10, 1); holdOpen(w, 50); w.advance(2);
@@ -227,7 +244,23 @@ check("pass-through: tweak switched off, and ours again after it is switched bac
 check("pass-through: an error while reading the recognizer goes to iOS and does not throw", () => {
   const w = makeWorld({}); const orig = []; const bad = new Proxy({}, { get: () => () => { throw new Error("boom"); } });
   w.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"]("s", () => orig.push(1), bad);
-  assert.strictEqual(orig.length, 1); assert.ok(w.hasLog("camera control"));
+  assert.strictEqual(orig.length, 1, "an unreadable recognizer is not identified as Camera Control: iOS gets it");
+  const v = makeWorld({}); const orig2 = []; const half = new Proxy({}, { get: (t, k) => k === "call" ? () => true : k === "name" ? () => null : () => { throw new Error("boom"); } });      // says it is Camera Control, then fails
+  v.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"]("s", () => orig2.push(1), half);
+  assert.strictEqual(orig2.length, 1); assert.ok(v.hasLog("camera control"));
+});
+check("pass-through: a recognizer of another tweak that ends in the same action (PullOver's tap, pan, hold, backdrop) is never treated as Camera Control", () => {
+  const w = makeWorld({});
+  for (const name of ["tap", "pan", "hold", "backdrop", null]) for (const st of [1, 2, 3]) assert.strictEqual(w.foreign(name, st), 1, name + " state " + st + " reaches the original once");
+  w.advance(1); assert.ok(!w.visible() && w.presenters.length === 0 && w.launched.length === 0, "no menu, nothing launched");
+  tap(w, 1, 0.1); w.press(1, K(2)); assert.ok(w.visible(), "the real Camera Control still works afterwards");
+});
+check("when the hardware recognizer class is missing, even a plausible hardware press stays with iOS", () => {
+  const w = makeWorld({ missing: ["SBCaptureHardwareButtonFullPressRecognizer"] });
+  assert.strictEqual(w.foreign("x", 1), 1);
+  assert.strictEqual(w.press(1, K(9)), 1, "no class: no press is taken");
+  const orig = []; w.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"]("s", () => orig.push(1), new Proxy({}, { get: (t, k) => k === "toString" || k === Symbol.toPrimitive ? () => "<SBSomethingElse: 0x1>" : k === "name" ? () => null : () => 1 }));
+  assert.strictEqual(orig.length, 1);
 });
 
 // ---- clicks: double click opens, single clicks turn, hold opens the app, double click closes ----
@@ -309,7 +342,8 @@ check("no apps to show: the second click does the single-click action", () => {
 check("favorites by name and identifier", () => {
   const w = makeWorld({ prefs: { source: "Favorites", favorites: "Safari, com.apple.Maps, Nonexistent" } }); openMenu(w);
   assert.deepStrictEqual(w.calls.filter(c => c.sel === "_applicationIconImageForBundleIdentifier:format:scale:").map(c => c.args[0]), ["com.apple.mobilesafari", "com.apple.Maps"]);
-  assert.ok(w.hasLog("no app called Nonexistent"));
+  assert.ok(w.hasLog("1 favorite(s) did not match an app") && !w.hasLog("Nonexistent"), "the typed name is not logged by default");
+  const v = makeWorld({ prefs: { source: "Favorites", favorites: "Nonexistent", detailLog: true } }); openMenu(v); assert.ok(v.hasLog("no app called Nonexistent"));
 });
 
 // ---- overlay ----
@@ -323,7 +357,7 @@ check("switching off closes at once", () => { const w = makeWorld({}); overlay(w
 check("a single click while the overlay is open closes it after the wait", () => {
   const w = makeWorld({}); overlay(w); tap(w, 60, 1); assert.ok(!w.visible()); assert.deepStrictEqual(w.launched, []);
 });
-check("the front app opening, or going home, closes the overlay", () => {
+check("going home closes the overlay when closeOnHome is enabled", () => {
   const w = makeWorld({}); overlay(w); w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, null); w.advance(1); assert.ok(!w.visible());
 });
 check("opening the menu over the overlay and holding swaps the app", () => {
@@ -397,7 +431,7 @@ check("turning the edge setting on and off, or the tweak off, takes the strips a
 
 // ---- the edge hold inside an app (the system gesture layer) ----
 const sysOn = w => { const c = w.calls.filter(x => x.obj.startsWith("recognizer:UILongPress") && x.sel === "setEnabled:"); return c.length ? c[c.length - 1].args[0] : null; };
-check("the system hold is added once, takes nothing from the app, and is off until the setting is on", () => {
+check("the system hold is added once, is configured not to cancel or delay touches, and is off until enabled", () => {
   const w = makeWorld({}); assert.strictEqual(w.systemAdded.length, 1);
   const c = w.calls.filter(x => x.obj.startsWith("recognizer:UILongPress"));
   for (const sel of ["setCancelsTouchesInView:", "setDelaysTouchesBegan:", "setDelaysTouchesEnded:"]) assert.ok(c.some(x => x.sel === sel && x.args[0] === false), sel);
@@ -418,7 +452,12 @@ check("in an app: the left edge brings it out on the left; a hold elsewhere, or 
   w.touch("camerapop-edge:S", 1, 8, 400); w.touch("camerapop-edge:S", 2, 70, 400); assert.deepStrictEqual(popupAt(w), [0]);
   const v = makeWorld({ prefs: { edge: "Left" } });
   for (const x of [220, 430, 200, 100, 215]) { v.touch("camerapop-edge:S", 1, x, 400); v.touch("camerapop-edge:S", 2, x - 200, 400); v.touch("camerapop-edge:S", 3, x, 400); }
-  assert.deepStrictEqual(popupAt(v), []); assert.strictEqual(v.logs.filter(l => l.includes("not at a chosen edge")).length, 3);
+  assert.deepStrictEqual(popupAt(v), []); assert.strictEqual(v.logs.filter(l => l.includes("not at a chosen edge")).length, 0, "nothing about an app or a position is logged unless asked for");
+  const d = makeWorld({ prefs: { edge: "Left", detailLog: true } });
+  for (const x of [220, 430, 200, 100, 215]) { d.touch("camerapop-edge:S", 1, x, 400); d.touch("camerapop-edge:S", 2, x - 200, 400); d.touch("camerapop-edge:S", 3, x, 400); }
+  assert.strictEqual(d.logs.filter(l => l.includes("not at a chosen edge")).length, 3);
+  const f = makeWorld({ prefs: { edge: "Left", detailLog: true }, front: "com.example.secret" }); f.touch("camerapop-edge:S", 1, 8, 400); assert.ok(f.hasLog("com.example.secret"), "with Log details on, the app is named");
+  const g = makeWorld({ prefs: { edge: "Left" }, front: "com.example.secret" }); g.touch("camerapop-edge:S", 1, 8, 400); g.touch("camerapop-edge:S", 2, 70, 400); assert.ok(!g.logs.join("|").includes("com.example.secret"), "off: no app name in the log");
   const u = makeWorld({ prefs: { edge: "Right" } }); u.touch("camerapop-edge:S", 1, 430, 20); u.touch("camerapop-edge:S", 2, 330, 20); assert.deepStrictEqual(popupAt(u), [], "too high on the screen");
 });
 check("in an app: pulling before the hold is recognized, a cancelled hold and a hold that stays still show nothing", () => {
@@ -459,6 +498,20 @@ check("the strip on the Home Screen slides over the icons the same way", () => {
   const label = () => { const c = w.calls.filter(x => x.sel === "setText:"); return c.length ? c[c.length - 1].args[0] : null; };
   w.touch("camerapop-edge:L", 1, 6, 500); w.touch("camerapop-edge:L", 2, 60, 500); const top = popupY(w)[0];
   w.touch("camerapop-edge:L", 2, 40, top + 58 * 2 + 10); assert.strictEqual(label(), "Maps");
+});
+
+check("after the finger is lifted, a new vertical drag on the open list moves the highlight again (Camera Control menu and edge menu)", () => {
+  const label = w => { const c = w.calls.filter(x => x.sel === "setText:"); return c.length ? c[c.length - 1].args[0] : null; };
+  const w = makeWorld({ front: "com.apple.mobilesms", prefs: { edge: "Right" } });
+  w.touch("camerapop-edge:S", 1, 430, 500); w.touch("camerapop-edge:S", 2, 380, 500); const top = popupY(w)[0];
+  w.touch("camerapop-edge:S", 3, 380, 500);                                   // finger up: the edge hold is over
+  assert.ok(w.recognizers.some(r => r.name === "camerapop-slide"), "the list has its own drag recognizer");
+  w.touch("camerapop-slide", 1, 400, top + 58 * 3 + 20); assert.strictEqual(label(w), "Music");
+  w.touch("camerapop-slide", 2, 400, top + 58 * 1 + 20); assert.strictEqual(label(w), "Maps");
+  w.touch("camerapop-slide", 3, 400, top + 58 * 1 + 20); w.advance(1); assert.strictEqual(w.presenters.length, 0, "letting go opens nothing"); assert.ok(w.visible());
+  const v = makeWorld({ front: "com.apple.mobilesms" }); openMenu(v); v.advance(1); const vtop = popupY(v)[0];
+  v.touch("camerapop-slide", 2, W - 30, vtop + 58 * 2 + 20); assert.strictEqual(label(v), "Notes", "Camera Control menu: drag works too");
+  v.advance(19); assert.ok(v.visible(), "a drag restarts the idle time");
 });
 
 // ---- audit fixes ----
@@ -534,7 +587,7 @@ check("switched off while the popup is fading out: its views are removed, not le
   const w = makeWorld({}); openMenu(w); w.advance(1); w.ours("camerapop-backdrop"); const before = w.count("removeFromSuperview"); w.onSwitch(false); w.advance(1);
   assert.ok(w.count("removeFromSuperview") - before >= 2, "removed: " + (w.count("removeFromSuperview") - before));
 });
-check("the system hold is switched off by SpringBoard if jinsb goes away, like the window is hidden", () => {
+check("the fallback engine registers system-hold/window disposal; resident mode relies on onSwitch cleanup", () => {
   const w = makeWorld({}); assert.ok(w.gone.some(x => x.sel === "setEnabled:" && x.arg === 0), "system hold"); assert.ok(w.gone.some(x => x.sel === "setHidden:" && x.arg === 1), "window");
 });
 check("no method to add the system hold: one log line, it is never switched on, the Home Screen strip still works", () => {
@@ -551,6 +604,188 @@ check("an error that starts a press leaves the whole press to iOS, not just its 
   const gone = [], w = makeWorld({ missing: gone }); gone.push("UIImageView"); tap(w, 1, 0.1);        // built fine; the popup cannot be made
   assert.strictEqual(w.press(1, K(2)), 1, "the start reaches iOS"); w.advance(0.05); assert.strictEqual(w.press(3, K(2)), 1, "so does the end"); w.advance(1);
   assert.ok(w.hasLog("camera control")); assert.deepStrictEqual(w.launched, [], "the first click is not also answered here"); assert.ok(!w.visible());
+});
+
+// ---- fault injection, coming back on, calls, parity (0.6.2) ----
+const presenterCalls = (w, sel) => w.calls.filter(c => c.obj === "presenter" && c.sel === sel).length;
+check("clean-up goes on after a step fails: a presenter that cannot be deactivated is still invalidated, its view removed, the window hidden", () => {
+  const w = makeWorld({ presenterThrows: ["deactivate"] }); overlay(w); assert.strictEqual(w.presenters.length, 1);
+  const views = w.count("removeFromSuperview"); w.onSwitch(false); w.advance(1);
+  assert.strictEqual(presenterCalls(w, "invalidate"), 1, "invalidate still reached"); assert.ok(w.count("removeFromSuperview") > views, "view removed"); assert.ok(w.hasLog("presenter"));
+  assert.strictEqual(w.windowHidden[w.windowHidden.length - 1], true, "window hidden");
+  assert.ok(w.calls.filter(c => c.sel === "setForeground:").some(c => c.args[0] === false), "the scene is sent back");
+});
+check("clean-up goes on after a step fails: the same when invalidate throws, and when the keyboard lock cannot be released", () => {
+  const w = makeWorld({ presenterThrows: ["invalidate"], keyboard: true }); overlay(w); w.onSwitch(false); w.advance(1);
+  assert.strictEqual(presenterCalls(w, "deactivate"), 1); assert.strictEqual(w.windowHidden[w.windowHidden.length - 1], true);
+  assert.ok(w.calls.filter(c => c.sel === "setForeground:").some(c => c.args[0] === false));
+});
+check("hosting that fails half way is taken back: a presenter that cannot be activated leaves no scene in front, no view, no held state", () => {
+  const w = makeWorld({ presenterThrows: ["activate"] }); overlay(w); w.advance(8);
+  assert.ok(w.hasLog("hosting")); assert.ok(presenterCalls(w, "invalidate") >= 1, "the presenter that was made is given back");
+  const fwd = w.calls.filter(c => c.sel === "setForeground:"); assert.strictEqual(fwd.filter(c => c.args[0] === true).length, fwd.filter(c => c.args[0] === false).length, "every scene brought forward is sent back");
+});
+check("closing after a failing step still empties the screen and clears the touch handlers", () => {
+  const w = makeWorld({ presenterThrows: ["deactivate", "invalidate"], prefs: { edge: "Both" }, front: null }); overlay(w);
+  w.onSwitch(false); assert.ok(!w.visible()); assert.ok(w.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"]);
+  assert.strictEqual(w.press(1), 1, "iOS has the next press");
+});
+check("switched off and on again: the front app is read again (Camera in front while off), not the old value", () => {
+  const w = makeWorld({}); w.onSwitch(false); w.setFront("com.apple.camera"); w.onSwitch(true);
+  assert.strictEqual(w.press(1), 1, "Camera is in front now: iOS has the press"); w.press(3);
+});
+check("switched off and on again: a stale Camera-in-front is not kept (left Camera while off)", () => {
+  const w = makeWorld({ front: "com.apple.camera" }); assert.strictEqual(w.press(1), 1); w.press(3); w.onSwitch(false); w.setFront("com.apple.mobilesms"); w.onSwitch(true);
+  assert.strictEqual(w.press(1, K(5)), 0, "ours again"); w.press(3, K(5));
+});
+check("switched off and on again: turning sideways while off is noticed, and an unknown front app keeps Camera Control with iOS", () => {
+  const w = makeWorld({}); w.onSwitch(false); w.state.orient = 3; w.onSwitch(true); assert.strictEqual(w.press(1), 1, "landscape"); w.press(3);
+  const v = makeWorld({ noProbe: true }); v.onSwitch(false); v.onSwitch(true); assert.strictEqual(v.press(1), 1, "front app not known"); v.press(3);
+});
+check("an unavailable orientation or an unrecognized non-null front app never captures Camera Control", () => {
+  const w = makeWorld({}); w.onSwitch(false); w.state.throwOrient = true; w.onSwitch(true); assert.strictEqual(w.press(1), 1, "orientation read failed");
+  const v = makeWorld({ frontWeird: true }); assert.strictEqual(v.press(1), 1, "non-null front app with no bundle identifier is unknown");
+});
+check("switched off and on again: a click that was waiting for a second is forgotten", () => {
+  const w = makeWorld({}); tap(w, 1, 0.1); w.onSwitch(false); w.onSwitch(true);
+  w.press(1, K(2)); w.advance(0.05); w.press(3, K(2)); assert.ok(!w.visible(), "not read as the second click of a pair"); w.advance(1);
+});
+check("a call that comes in while the menu is out closes it on the next press, and the press is iOS's", () => {
+  const w = makeWorld({}); openMenu(w); w.advance(0.5); assert.ok(w.visible()); w.state.call = true;
+  assert.strictEqual(w.press(1, K(5)), 1); w.advance(1); assert.ok(!w.visible(), "menu gone");
+});
+check("a call that comes in during a held click opens nothing and closes the menu", () => {
+  const w = makeWorld({}); openMenu(w); w.advance(0.5); w.press(1, K(5)); w.state.call = true; w.advance(0.9); w.press(3, K(5)); w.advance(1);
+  assert.strictEqual(w.presenters.length, 0); assert.ok(!w.visible());
+});
+check("a call that comes in before a tap on an icon opens nothing and closes the menu", () => {
+  const w = makeWorld({}); openMenu(w); w.advance(0.5); w.state.call = true; w.touch("camerapop-icon:0", 3); w.advance(1);
+  assert.strictEqual(w.presenters.length, 0); assert.ok(!w.visible());
+});
+check("a call that comes in during an edge hold stops the pull: no menu comes out", () => {
+  const w = makeWorld({ prefs: { edge: "Right" } }); w.touch("camerapop-edge:S", 1, 430, 520); w.state.call = true; w.touch("camerapop-edge:S", 2, 370, 540);
+  assert.deepStrictEqual(popupAt(w), []);
+});
+check("the keyboard animations of an earlier keyboard window are taken off before the next one gets them", () => {
+  const w = makeWorld({ keyboard: true }); overlay(w); w.advance(2);
+  const added = w.calls.filter(c => c.sel === "addAnimation:forKey:").length, removed = w.calls.filter(c => c.sel === "removeAnimationForKey:").length;
+  assert.ok(added >= 4 && removed >= 2, "added " + added + ", removed " + removed);
+});
+check("owned recognizers use harmless isEqual: rather than the native Camera Control action, even after hooks pass through when off", () => {
+  const w = makeWorld({ prefs: { edge: "Right" } });
+  assert.ok(w.recognizers.every(r => r.a === "isEqual:"), "native fallback selector: " + w.recognizers.map(r => r.a));
+  w.touch("camerapop-edge:S", 1, 430, 400); w.onSwitch(false);
+  const before = w.origCalls();
+  w.touch("camerapop-backdrop", 3);
+  assert.strictEqual(w.origCalls(), before + 1, "an owned action delivered while off calls only native isEqual:");
+  assert.strictEqual(w.press(1), 1, "iOS hardware action remains untouched off");
+});
+check("a presenter release that fails remains tracked, so re-enable retries it and stays off when it still fails", () => {
+  const w = makeWorld({ presenterThrows: ["invalidate"] }); overlay(w); w.onSwitch(false);
+  const count = presenterCalls(w, "invalidate"); assert.ok(count > 1, "bounded retry on switch off");
+  w.onSwitch(true); assert.ok(presenterCalls(w, "invalidate") > count, "still tracked and retried at next switch-on");
+  assert.strictEqual(w.press(1), 1, "no press is captured until every release succeeds");
+});
+check("a failed keyboard focus release is retained and keeps the tweak inactive across switches", () => {
+  const w = makeWorld({ keyboard: true, keyboardLockThrows: true }); overlay(w); w.onSwitch(false);
+  const count = w.calls.filter(c => c.obj === "lock" && c.sel === "invalidate").length; assert.ok(count > 1);
+  w.onSwitch(true); assert.ok(w.calls.filter(c => c.obj === "lock" && c.sel === "invalidate").length > count);
+  assert.strictEqual(w.press(1), 1);
+});
+check("idle call hides an open overlay and a Home Screen edge strip without any touch", () => {
+  const w = makeWorld({}); overlay(w); assert.ok(w.visible()); w.state.call = true; w.advance(1.1); assert.ok(!w.visible(), "overlay hidden");
+  const v = makeWorld({ prefs: { edge: "Right" }, front: null }); assert.ok(v.visible()); v.state.call = true; v.advance(1.1); assert.ok(!v.visible(), "strip hidden");
+});
+check("a front-display read exception withdraws an overlay and returns hardware clicks to iOS", () => {
+  const w = makeWorld({ keyboard: true, prefs: { edge: "Right" } }); overlay(w);
+  const before = presenterCalls(w, "invalidate");
+  w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, {
+    call: sel => { if (sel === "respondsToSelector:") return true; throw new Error("front disappeared"); },
+    bundleIdentifier: () => { throw new Error("front disappeared"); }
+  });
+  assert.strictEqual(w.press(1), 1, "unknown front: iOS handles the click");
+  assert.ok(presenterCalls(w, "invalidate") > before, "host released");
+  assert.ok(w.calls.some(c => c.obj === "lock" && c.sel === "invalidate"), "keyboard lock released");
+  w.onPrefs(); assert.ok(!w.visible(), "settings cannot revive the overlay");
+});
+check("an unrecognized front display releases hosting and cannot be shown again by settings", () => {
+  const w = makeWorld({ keyboard: true }); overlay(w);
+  w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, { call: () => false });
+  assert.strictEqual(w.press(1), 1);
+  assert.ok(presenterCalls(w, "invalidate") >= 1);
+  w.onPrefs(); assert.ok(!w.visible());
+});
+check("a failed old-presenter release prevents acquisition of a replacement", () => {
+  const w = makeWorld({ presenterThrows: ["invalidate"], prefs: { menuDouble: "Open the highlighted app" } }); overlay(w);
+  openMenu(w); w.advance(1); tap(w, 70, 0.15); w.press(1, K(71)); w.press(3, K(71)); w.advance(1);
+  assert.strictEqual(w.presenters.length, 1, "no new presenter while the previous one cannot be released");
+  assert.strictEqual(w.press(1), 1, "new hardware interaction remains with iOS");
+  assert.ok(!w.visible(), "failed replacement withdraws the overlay");
+});
+check("a reentrant click and icon tap during failed native release cannot acquire a hidden replacement host", () => {
+  const w = makeWorld({ keyboard: true, presenterThrows: ["invalidate"], onInvalidate: v => {
+    if (!v.state.reentry || v.state.didReenter) return;
+    v.state.didReenter = true;
+    tap(v, 80, 0.1); v.press(1, K(81)); v.press(3, K(81));
+    v.touch("camerapop-icon:0", 3);
+  } });
+  overlay(w); w.onSwitch(false);
+  const focusBefore = w.calls.filter(c => c.sel === "deferFromSBWindowScene:toTarget:lockReason:").length;
+  w.state.reentry = true; w.onSwitch(true); w.advance(3);
+  assert.strictEqual(w.state.didReenter, true, "the native callback reentered the tweak");
+  assert.strictEqual(w.presenters.length, 1, "no new presenter during any release retry");
+  assert.strictEqual(w.calls.filter(c => c.sel === "deferFromSBWindowScene:toTarget:lockReason:").length, focusBefore,
+    "no replacement keyboard lock");
+  assert.strictEqual(w.press(1), 1, "Camera Control remains with iOS");
+  assert.ok(!w.visible(), "UI remains withdrawn");
+});
+check("failed hosting rollback stops scene retries instead of accumulating presenters", () => {
+  const w = makeWorld({ presenterThrows: ["activate", "invalidate"] }); overlay(w); w.advance(8);
+  assert.strictEqual(w.presenters.length, 1, "failed rollback must not be retried with a second presenter");
+  assert.strictEqual(w.press(1), 1);
+  assert.ok(!w.visible());
+});
+check("a deferred scene release never backgrounds an app that became the real foreground app", () => {
+  const w = makeWorld({ failSceneBackground: 4 }); overlay(w);
+  const app = w.presenters[0].app;
+  w.onSwitch(false);
+  const attempts = w.calls.filter(c => c.sel === "setForeground:" && c.args[0] === false).length;
+  assert.ok(attempts >= 4, "release was retried but still pending");
+  w.setFront(app);
+  w.onSwitch(true);
+  assert.strictEqual(w.calls.filter(c => c.sel === "setForeground:" && c.args[0] === false).length, attempts,
+    "do not background the actual foreground app during recovery");
+});
+check("an idle call's end restores an eligible Home Screen edge strip", () => {
+  const w = makeWorld({ prefs: { edge: "Right" }, front: null });
+  w.state.call = true; w.advance(1.1); assert.ok(!w.visible());
+  w.state.call = false; w.advance(1.1); assert.ok(w.visible());
+  assert.strictEqual(w.strips.find(x => x.x === W - 48).hidden, false);
+});
+check("an idle call's end restores the eligible in-app system hold", () => {
+  const w = makeWorld({ prefs: { edge: "Right" } });
+  assert.strictEqual(sysOn(w), true);
+  w.state.call = true; w.advance(1.1); assert.strictEqual(sysOn(w), false);
+  w.state.call = false; w.advance(1.1); assert.strictEqual(sysOn(w), true);
+});
+check("re-enabling after the inactive initialization timer expired still initializes", () => {
+  const w = makeWorld({ earlyOff: true });
+  assert.ok(!w.hasLog("ready") && !w.windowHidden.includes(false));
+  w.onSwitch(true); w.advance(0.2);
+  assert.ok(w.hasLog("ready"), "initialized on re-enable");
+  assert.strictEqual(w.press(1), 0, "Camera Control is active again");
+});
+check("Nothing suppresses our Camera launch but does not pass a hardware click through to iOS", () => {
+  const w = makeWorld({ prefs: { shortPress: "Nothing" } }); tap(w, 1, 1); assert.strictEqual(w.origCalls(), 0); assert.deepStrictEqual(w.launched, []);
+});
+check("the published package is exactly this source (not an older build), with the same settings, and its hash is the one in the index", () => {
+  const root = path.join(__dirname, "..", "jinsb"), pk = JSON.parse(fs.readFileSync(path.join(root, "packages", "izip.camera-pop-" + PKG.version + ".json"), "utf8"));
+  assert.strictEqual(pk.script, SRC, "the embedded script differs from tweak.js: rebuild with scripts/make_jinsb_source.py");      // so every check above also holds for what is installed
+  assert.strictEqual(pk.version, PKG.version); assert.strictEqual(pk.id, PKG.id); assert.deepStrictEqual(pk.prefs, PKG.prefs);
+  const repo = JSON.parse(fs.readFileSync(path.join(root, "repo.json"), "utf8")), entry = repo.packages.find(p => p.id === PKG.id);
+  assert.ok(entry && entry.version === PKG.version && entry.file === "packages/izip.camera-pop-" + PKG.version + ".json", JSON.stringify(entry));
+  assert.strictEqual(require("crypto").createHash("sha256").update(fs.readFileSync(path.join(root, entry.file))).digest("hex"), entry.sha256);
+  assert.deepStrictEqual(fs.readdirSync(path.join(root, "packages")).filter(f => f.startsWith("izip.camera-pop-")), ["izip.camera-pop-" + PKG.version + ".json"], "an older package file is left behind");
 });
 
 console.log(process.exitCode ? "FAILED" : "camerapop: " + passed + " checks passed");
