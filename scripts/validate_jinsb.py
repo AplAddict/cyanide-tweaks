@@ -60,6 +60,11 @@ def check_prefs(pid, rows, script):
     if dup:
         err(f"{pid}: duplicate pref keys {sorted(dup)}")
     used = set(re.findall(r"\b(?:bool|num|str|pref)\(\"(\w+)\"", script))
+    # Helpers that take a pref key as an argument, and a table of link switches (Home Bar Status).
+    used |= set(re.findall(r"\bliveColor\(\"(\w+)\"", script))
+    for a, b in re.findall(r"\bcolorFrom\(\"(\w+)\",\s*\"(\w+)\"", script):
+        used |= {a, b}
+    used |= set(re.findall(r"\b(open\w+):\s*\"https://", script))
     if used - set(keys):
         err(f"{pid}: script reads prefs that are not declared: {sorted(used - set(keys))}")
     if set(keys) - used:

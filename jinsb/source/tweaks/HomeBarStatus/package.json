@@ -1,0 +1,222 @@
+{
+  "id": "izip.homebar-status",
+  "name": "Home Bar Status",
+  "version": "0.5.0",
+  "author": "IZIP (AplAddict)",
+  "section": "System",
+  "only": "bar",
+  "description": "Experimental SpringBoard Home Bar color overlay. Manual styles, or a State (idle, working, waiting, error) or Value (0–100) from your own HTTPS JSON feed, each with customizable colors. A feed can represent activity, battery, progress or another percentage. Logs start with HBS.",
+  "prefs": [
+    {
+      "kind": "note",
+      "title": "The switch above is the only on/off. Manual uses Style and Colors. State and Value show an activity or a 0–100 percentage read from the HTTPS URL you set. Unreachable or stale = unknown/striped."
+    },
+    {
+      "key": "mode",
+      "title": "Source",
+      "kind": "choice",
+      "default": "Manual",
+      "options": [
+        "Manual",
+        "State (live feed)",
+        "Value (live feed)"
+      ]
+    },
+    {
+      "kind": "note",
+      "title": "Manual source"
+    },
+    {
+      "key": "style",
+      "title": "Style",
+      "kind": "choice",
+      "default": "Solid",
+      "options": [
+        "Solid",
+        "Gradient",
+        "Gradient flow",
+        "Rainbow",
+        "Rainbow flow",
+        "Color cycle",
+        "Pulse"
+      ]
+    },
+    {
+      "key": "color",
+      "title": "Color",
+      "kind": "choice",
+      "default": "Teal",
+      "options": [
+        "Teal",
+        "Blue",
+        "Indigo",
+        "Purple",
+        "Pink",
+        "Red",
+        "Orange",
+        "Yellow",
+        "Green",
+        "Mint",
+        "Cyan",
+        "White",
+        "Black",
+        "Custom"
+      ]
+    },
+    {
+      "key": "customHex",
+      "title": "Custom hex for Color",
+      "kind": "text",
+      "default": "#30D158"
+    },
+    {
+      "key": "color2",
+      "title": "Second color (gradients)",
+      "kind": "choice",
+      "default": "Purple",
+      "options": [
+        "Teal",
+        "Blue",
+        "Indigo",
+        "Purple",
+        "Pink",
+        "Red",
+        "Orange",
+        "Yellow",
+        "Green",
+        "Mint",
+        "Cyan",
+        "White",
+        "Black",
+        "Custom"
+      ]
+    },
+    {
+      "key": "customHex2",
+      "title": "Custom hex for Second color",
+      "kind": "text",
+      "default": "#BF5AF2"
+    },
+    {
+      "kind": "note",
+      "title": "All sources"
+    },
+    {
+      "key": "speed",
+      "title": "Animation speed",
+      "kind": "slider",
+      "default": 4,
+      "min": 1,
+      "max": 10,
+      "step": 1
+    },
+    {
+      "key": "opacity",
+      "title": "Opacity (%)",
+      "kind": "slider",
+      "default": 100,
+      "min": 20,
+      "max": 100,
+      "step": 5
+    },
+    {
+      "kind": "note",
+      "title": "State and Value colors. Type a color name or #RRGGBB: Teal, Blue, Indigo, Purple, Pink, Red, Orange, Yellow, Green, Mint, Cyan, White, Black. Blank = default; a half-typed entry keeps the last valid color. Value uses High at 50% and up, Middle at 20–49%, Low below 20%."
+    },
+    {
+      "key": "colorIdle",
+      "title": "State idle color",
+      "kind": "text",
+      "default": "Green"
+    },
+    {
+      "key": "colorWorking",
+      "title": "State working color",
+      "kind": "text",
+      "default": "Orange"
+    },
+    {
+      "key": "colorWorking2",
+      "title": "State working second color (moving gradient)",
+      "kind": "text",
+      "default": "Yellow"
+    },
+    {
+      "key": "colorWaiting",
+      "title": "State waiting color (pulse)",
+      "kind": "text",
+      "default": "Blue"
+    },
+    {
+      "key": "colorError",
+      "title": "State error color (fast pulse)",
+      "kind": "text",
+      "default": "Red"
+    },
+    {
+      "key": "colorHigh",
+      "title": "Value high color",
+      "kind": "text",
+      "default": "Green"
+    },
+    {
+      "key": "colorMid",
+      "title": "Value middle color",
+      "kind": "text",
+      "default": "Yellow"
+    },
+    {
+      "key": "colorLow",
+      "title": "Value low color",
+      "kind": "text",
+      "default": "Red"
+    },
+    {
+      "kind": "note",
+      "title": "Live feed settings. Point Feed URL at an HTTPS endpoint serving the Home Bar Status feed format (see the setup guide). The host sees your phone's IP when polled."
+    },
+    {
+      "key": "feedUrl",
+      "title": "Feed URL (https://host/path)",
+      "kind": "text",
+      "default": ""
+    },
+    {
+      "key": "feedMeter",
+      "title": "Value id (blank = lowest; set an id for any other use)",
+      "kind": "text",
+      "default": ""
+    },
+    {
+      "key": "feedPoll",
+      "title": "Refresh every (seconds)",
+      "kind": "slider",
+      "default": 60,
+      "min": 30,
+      "max": 600,
+      "step": 10
+    },
+    {
+      "kind": "note",
+      "title": "Links"
+    },
+    {
+      "key": "openGuide",
+      "title": "Open setup guide on isaaczipperstein.com",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "key": "openSite",
+      "title": "Open isaaczipperstein.com",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "key": "openX",
+      "title": "Open @AplAddict on X",
+      "kind": "switch",
+      "default": false
+    }
+  ]
+}
