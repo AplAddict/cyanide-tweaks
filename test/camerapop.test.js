@@ -14,7 +14,7 @@ const NAMES = { "com.apple.mobilesms": "Messages", "com.apple.mobilesafari": "Sa
 // A fake object: every message is recorded, `h` answers the ones a test cares about, the rest return another fake.
 function makeWorld(opts) {
   const calls = [], logs = [], timers = [], hooks = {}, prefs = Object.assign({}, defaults(), opts.prefs || {});
-  let clock = 0, seq = 0;
+  let clock = 0, seq = 0, active = true;
   // jinsb's rule (Script.m selector_for): only a name that ends in "_" and is sent with arguments is turned into a selector.
   const sel = (k, n) => (k.includes(":") || !n || !k.endsWith("_")) ? k : k.slice(0, -1).replace(/(?<!^_*)_/g, ":") + ":";
   function fake(name, h) {
@@ -36,7 +36,7 @@ function makeWorld(opts) {
     return self;
   }
   const frontState = { app: opts.front === undefined ? "com.apple.mobilesms.other" : opts.front };
-  const world = { calls, logs, hooks, prefs, state: { locked: false, orient: 1, call: false }, hosted: [], launched: [], systemAdded: [], windowHidden: [], presenters: [] };
+  const world = { calls, logs, hooks, prefs, strips: [], gone: [], state: { locked: false, orient: 1, call: false }, hosted: [], launched: [], systemAdded: [], windowHidden: [], presenters: [] };
   const sceneFor = app => fake("scene:" + app, {
     isValid: true, contentState: 2, contentState_: 2,
     settings: () => fake("settings", { isForeground: false, mutableCopy: () => fake("msettings") }),
@@ -58,23 +58,31 @@ function makeWorld(opts) {
     SBKeyboardFocusTarget: fake("SBKeyboardFocusTarget", { "targetForFBScene:": () => fake("focustarget") }),
     UIColor: fake("UIColor", { __responds: ["x"] }),
     SBFTouchPassThroughWindow: fake("SBFTouchPassThroughWindowClass", { alloc: () => fake("SBFTouchPassThroughWindowAlloc", { "initWithWindowScene:role:debugName:": () => { const w = fake("window", { "setHidden:": v => { world.windowHidden.push(!!v); } }); world.window = w; return w; } }) }),
-    _UISystemGestureManager: opts.noSystem ? null : fake("_UISystemGestureManagerClass", { __responds: ["sharedInstance"], sharedInstance: () => fake("sysmgr", { "addGestureRecognizer:toDisplayWithIdentity:": (g, id) => { world.systemAdded.push(g); } }) }),
+    _UISystemGestureManager: opts.noSystem ? null : fake("_UISystemGestureManagerClass", { __responds: ["sharedInstance"], sharedInstance: () => fake("sysmgr", opts.noAdd ? {} : { "addGestureRecognizer:toDisplayWithIdentity:": (g, id) => { world.systemAdded.push(g); } }) }),
+    UIScreen: fake("UIScreenClass", { mainScreen: () => fake("mainscreen", { displayIdentity: () => fake("displayid") }) }),
     SBCaptureHardwareButton: opts.noButton ? null : fake("SBCaptureHardwareButtonClass", {
       alloc: () => fake("targetobj"),
       _shortMethodDescription: () => "- (void)_captureButtonGestureRecognizerAction:(id)a;"
     })
   };
-  // Every other class: a fake whose alloc gives fakes. Gesture recognizers are remembered.
+  // Every other class: a fake whose alloc gives fakes. Gesture recognizers are remembered; like UIKit, one that is switched off
+  // gets no touches and is cancelled if it was in the middle of a gesture. The views of the edge strips remember if they are hidden.
   const recognizers = [];
-  const generic = n => fake(n, {
+  const generic = n => opts.missing && opts.missing.includes(n) ? null : fake(n, {
     alloc: () => fake(n + "Alloc", {
-      "initWithTarget:action:": (t, a) => { const rec = { g: null, a, name: null }; rec.g = fake("recognizer:" + n, { "setName:": nm => { rec.name = nm; } }); recognizers.push(rec); return rec.g; }
+      "initWithTarget:action:": (t, a) => {
+        const rec = { g: null, a, name: null, enabled: true, live: false };
+        rec.g = fake("recognizer:" + n, { "setName:": nm => { rec.name = nm; }, "setEnabled:": v => { rec.enabled = !!v; if (!rec.enabled && rec.live) { rec.live = false; world.deliver(rec, 4); } } });
+        recognizers.push(rec); return rec.g;
+      },
+      "initWithFrame:": f => { const st = Array.isArray(f) && f[2] === 48 ? { x: f[0], hidden: false } : null; if (st) world.strips.push(st); return fake(n + "View", { "setHidden:": v => { if (st) st.hidden = !!v; } }); }
     })
   });
   world.recognizers = recognizers;
   const app = fake("app", {
     windowSceneManager: () => fake("wsm", { embeddedDisplayWindowScene: () => fake("dscene", { screen: () => fake("screen", { bounds: () => [0, 0, W, H] }) }) }),
     activeInterfaceOrientation: () => world.state.orient,
+    keyboardFocusController: () => opts.keyboard ? fake("kfc", { "deferFromSBWindowScene:toTarget:lockReason:": () => fake("lock"), inputUISceneController: () => fake("isc", { hostingWindow: () => fake("kwin", { layer: () => fake("klayer") }) }) }) : fake("kfc0"),
     __responds: opts.noProbe ? ["captureHardwareButton"] : ["_accessibilityFrontMostApplication", "captureHardwareButton"],
     _accessibilityFrontMostApplication: () => frontState.app ? fake("front", { __responds: ["bundleIdentifier"], bundleIdentifier: () => frontState.app }) : null,
     captureHardwareButton: () => fake("capbtn", { _ivarDescription: () => "_recognizer (id)\n_clicks (int)\n_other", "valueForKey:": () => 1 }),
@@ -87,12 +95,12 @@ function makeWorld(opts) {
     pref: k => prefs[k], setPref: (k, v) => { prefs[k] = v; },
     log: s => logs.push(String(s)),
     device: { scale: 3, model: "iPhone" },
-    hook: (c, s, fn) => { hooks[c + " " + s] = fn; if (opts.failHook === s) return false; return true; },
+    hook: (c, s, fn) => { hooks[c + " " + s] = (self, orig, ...a) => active ? fn(self, orig, ...a) : orig(); if (opts.failHook === s) return false; return true; },
     after: (sec, fn) => { timers.push({ at: clock + sec * 1000, fn, seq: seq++ }); },
     every: () => () => {},
-    whenGone: () => {},
+    whenGone: (o, sel, arg) => { world.gone.push({ o, sel, arg }); },
     onPrefs: fn => { world.onPrefs = fn; },
-    onSwitch: fn => { world.onSwitch = fn; },
+    onSwitch: fn => { world.onSwitch = v => { active = !!v; fn(v); }; },
     views: () => []
   };
   world.advance = sec => {
@@ -101,7 +109,7 @@ function makeWorld(opts) {
     for (;;) {
       timers.sort((a, b) => a.at - b.at || a.seq - b.seq);
       if (!timers.length || timers[0].at > end) break;
-      const t = timers.shift(); clock = Math.max(clock, t.at); t.fn();
+      const t = timers.shift(); clock = Math.max(clock, t.at); if (active) t.fn();
     }
     clock = end;
   };
@@ -120,7 +128,13 @@ function makeWorld(opts) {
   let origCalls0 = 0;
   world.press = (state, extra) => { const before = origCalls; world.ios(state, extra); return origCalls - before; };   // how many times iOS's own method was reached
   world.ours = name => { const rec = recognizers.find(r => r.name === name); const o = fake("ours", { name: name, state: 3 }); const before = origCalls; action("self", () => { origCalls++; }, o); return origCalls - before; };
-  world.touch = (name, state, x, y) => { const o = fake("ours", { name: name, state: state, "locationInView:": () => [x === undefined ? 0 : x, y === undefined ? 400 : y] }); const before = origCalls; action("self", () => { origCalls++; }, o); return origCalls - before; };
+  world.deliver = (rec, state, x, y) => { const o = fake("ours", { name: rec.name, state: state, "locationInView:": () => [x === undefined ? 0 : x, y === undefined ? 400 : y] }); const before = origCalls; action("self", () => { origCalls++; }, o); return origCalls - before; };
+  world.touch = (name, state, x, y) => {
+    const rec = recognizers.find(r => r.name === name);
+    if (rec && !rec.enabled) return 0;                   // switched off: no touches
+    if (rec) rec.live = state < 3;
+    return world.deliver({ name }, state, x, y);
+  };
   world.frames = () => calls.filter(c => c.sel === "initWithFrame:" && Array.isArray(c.args[0])).map(c => c.args[0]);
   world.visible = () => world.windowHidden.length && world.windowHidden[world.windowHidden.length - 1] === false;
   world.count = (s) => calls.filter(c => c.sel === s).length;
@@ -142,7 +156,7 @@ const holdOpen = (w, n) => { w.press(1, K(n)); w.advance(0.9); w.press(3, K(n));
 
 // ---- package ----
 check("package has the requested id, version and credits", () => {
-  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(PKG.version, "0.6.1");
+  assert.strictEqual(PKG.id, "izip.camera-pop"); assert.strictEqual(new RegExp('const VERSION = "([^"]+)"').exec(SRC)[1], PKG.version);
   for (const w of ["PullOver Pro", "Jond_ie", "c1d3r", "GPL-3.0"]) assert.ok(PKG.description.includes(w) || PKG.author.includes(w), w);
   assert.ok(fs.existsSync(path.join(DIR, "LICENSE")) && /GNU GENERAL PUBLIC LICENSE/.test(fs.readFileSync(path.join(DIR, "LICENSE"), "utf8")));
   assert.ok(/GPL-3\.0/.test(SRC.slice(0, 1200)) && /c1d3r/.test(SRC.slice(0, 1200)) && /Jond_ie/.test(SRC.slice(0, 1200)));
@@ -158,7 +172,7 @@ check("no slide, diagnostics or self-test code or settings are left", () => {
 check("starts with nothing on screen, hooks the Camera Control action and logs one line", () => {
   const w = makeWorld({});
   assert.ok(w.hooks["SBCaptureHardwareButton _captureButtonGestureRecognizerAction:"] && w.hooks["SpringBoard frontDisplayDidChange:"]);
-  assert.deepStrictEqual(w.logs, ["[CameraPop] ready 0.6.1"]);
+  assert.deepStrictEqual(w.logs, ["[CameraPop] ready " + PKG.version]);
   assert.ok(!w.windowHidden.includes(false), "window was shown at start");
   assert.deepStrictEqual(w.recognizers.map(r => r.name), ["camerapop-edge:L", "camerapop-edge:R", "camerapop-backdrop", "camerapop-edge:S"], "the backdrop, the two (hidden) edge strips and the system hold");
 });
@@ -170,7 +184,7 @@ check("a missing class or a failing hook is logged, not thrown", () => {
 });
 check("a normal session logs nothing beyond the start line", () => {
   const w = makeWorld({}); openMenu(w); w.advance(1); tap(w, 10, 1); holdOpen(w, 50); w.advance(2);
-  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready 0.6.1"], w.logs.join(" || "));   // (the fake has no keyboard focus method)
+  assert.deepStrictEqual(w.logs.filter(l => !l.includes("no keyboard for")), ["[CameraPop] ready " + PKG.version], w.logs.join(" || "));   // (the fake has no keyboard focus method)
 });
 
 // ---- pass-through ----
@@ -284,7 +298,7 @@ const overlay = w => { openMenu(w); w.advance(1); holdOpen(w, 50); };
 check("our backdrop tap closes the overlay and the menu and never reaches iOS", () => {
   const w = makeWorld({}); overlay(w); assert.strictEqual(w.ours("camerapop-backdrop"), 0); w.advance(0.5); assert.ok(!w.visible(), "window hidden after closing");
   const v = makeWorld({}); openMenu(v); assert.ok(v.visible()); assert.strictEqual(v.ours("camerapop-backdrop"), 0); v.advance(0.5); assert.ok(!v.visible());
-  v.onSwitch(false); assert.strictEqual(v.ours("camerapop-backdrop"), 0, "even when off, our own recognizer is not handed to iOS");
+  v.onSwitch(false); assert.ok(!v.visible(), "switched off: the window with our recognizers is gone, so none can reach iOS");
 });
 check("switching off closes at once", () => { const w = makeWorld({}); overlay(w); assert.ok(w.visible()); w.onSwitch(false); assert.ok(!w.visible()); });
 check("a single click while the overlay is open closes it after the wait", () => {
@@ -426,6 +440,98 @@ check("the strip on the Home Screen slides over the icons the same way", () => {
   const label = () => { const c = w.calls.filter(x => x.sel === "setText:"); return c.length ? c[c.length - 1].args[0] : null; };
   w.touch("camerapop-edge:L", 1, 6, 500); w.touch("camerapop-edge:L", 2, 60, 500); const top = popupY(w)[0];
   w.touch("camerapop-edge:L", 2, 40, top + 58 * 2 + 10); assert.strictEqual(label(), "Maps");
+});
+
+// ---- audit fixes ----
+const CAMERA = "com.apple.camera";
+const viewCalls = w => w.calls.filter(c => c.sel === "view").length;
+const sysEnabledCalls = w => w.calls.filter(x => x.obj.startsWith("recognizer:UILongPress") && x.sel === "setEnabled:").map(x => x.args[0]);
+check("the system hold stays on while the finger is still down after the pull, and the strip stays until it is lifted", () => {
+  const w = makeWorld({ prefs: { edge: "Right" } });
+  const before = sysEnabledCalls(w).length;
+  w.touch("camerapop-edge:S", 1, 430, 500); w.touch("camerapop-edge:S", 2, 380, 500); assert.strictEqual(popupAt(w).length, 1);
+  assert.deepStrictEqual(sysEnabledCalls(w).slice(before), [], "not switched off (that would cancel the hold) while the finger is down");
+  w.touch("camerapop-edge:S", 3, 380, 500); w.advance(1); assert.ok(w.visible());
+  const v = makeWorld({ front: null, prefs: { edge: "Right" } }); const strip = () => v.strips.find(x => x.x === W - 48);
+  assert.strictEqual(strip().hidden, false, "strip there on the Home Screen");
+  v.touch("camerapop-edge:R", 1, 430, 500); v.touch("camerapop-edge:R", 2, 380, 500); assert.strictEqual(popupAt(v).length, 1);
+  assert.strictEqual(strip().hidden, false, "the strip holding the finger is not taken away under it");
+  v.touch("camerapop-edge:R", 3, 380, 500); assert.strictEqual(strip().hidden, true, "taken away once the finger is up (the menu is out)");
+});
+check("the menu closing while the finger is still down on the edge ends that hold", () => {
+  const w = makeWorld({ prefs: { edge: "Right" } });
+  w.touch("camerapop-edge:S", 1, 430, 500); w.touch("camerapop-edge:S", 2, 380, 500); w.ours("camerapop-backdrop"); w.advance(1);
+  assert.ok(!w.visible()); assert.strictEqual(sysOn(w), true, "on again for the next hold");
+  w.touch("camerapop-edge:S", 2, 330, 500); assert.strictEqual(popupAt(w).length, 1, "the rest of the old hold shows nothing");
+});
+check("the edge hold reads the finger's view once and ignores movements under 3 points", () => {
+  const w = makeWorld({ prefs: { edge: "Right" } });
+  w.touch("camerapop-edge:S", 1, 430, 500); w.touch("camerapop-edge:S", 2, 380, 500);
+  const texts = () => w.calls.filter(x => x.sel === "setText:").length, t0 = texts();
+  const top = popupY(w)[0];
+  for (let i = 0; i < 100; i++) w.touch("camerapop-edge:S", 2, 400 + (i % 2), top + 58 * 2 + 10 + (i % 2));
+  assert.ok(viewCalls(w) <= 2, "view() calls: " + viewCalls(w));
+  assert.strictEqual(texts() - t0, 1, "one highlight for a hundred jitters");
+  const reads = () => w.calls.filter(c => c.sel === "locationInView:").length, r0 = reads();
+  w.touch("camerapop-edge:S", 3, 400, top + 70); assert.ok(reads() - r0 === 0, "no read after the end");
+});
+check("a menu open when the front app changes goes away (it lists the apps of the one it was called in)", () => {
+  const w = makeWorld({ front: "com.apple.mobilesms" }); openMenu(w); w.advance(1); assert.ok(w.visible());
+  w.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, { __responds: ["bundleIdentifier"], bundleIdentifier: () => "com.apple.mobilesafari", call: () => true, respondsToSelector: () => true });
+  w.advance(1); assert.ok(!w.visible(), "menu gone"); assert.strictEqual(w.presenters.length, 0);
+  const v = makeWorld({ front: "com.apple.mobilesms" }); overlay(v); v.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, { __responds: ["bundleIdentifier"], bundleIdentifier: () => "com.apple.Maps", call: () => true, respondsToSelector: () => true });
+  v.advance(1); assert.ok(v.visible(), "an open overlay stays while another app comes to the front");
+});
+check("settings are clamped to their range, and a setting that is missing or odd falls back to its default", () => {
+  const apps = w => w.frames().filter(f => f[2] === 72 && f[3] > 58).map(f => f[3] / 58);
+  const big = makeWorld({ prefs: { count: 50 } }); openMenu(big); assert.deepStrictEqual(apps(big), [7]);
+  const small = makeWorld({ prefs: { count: -3 } }); openMenu(small); assert.deepStrictEqual(apps(small), [2]);
+  const odd = makeWorld({ prefs: { count: "many", doubleTime: null, openHold: "", edgeHold: {} } }); openMenu(odd); assert.deepStrictEqual(apps(odd), [5]);
+  const slow = makeWorld({ prefs: { doubleTime: 99 } }); tap(slow, 1, 0.7); assert.deepStrictEqual(slow.launched, [], "waits at most 0.8 s"); slow.advance(0.2); assert.strictEqual(slow.launched.length, 1);
+  const fast = makeWorld({ prefs: { doubleTime: 0 } }); tap(fast, 1, 0.2); assert.deepStrictEqual(fast.launched, [], "at least 0.25 s"); fast.advance(0.1); assert.strictEqual(fast.launched.length, 1);
+  const hold = makeWorld({ prefs: { openHold: 99 } }); openMenu(hold); hold.advance(1); hold.press(1, K(9)); hold.advance(1.9); assert.strictEqual(hold.presenters.length, 0); hold.advance(0.2); assert.strictEqual(hold.presenters.length, 1, "at most 2 s");
+  const edgeTimes = p => { const w = makeWorld({ prefs: { edge: "Right", edgeHold: p } }); return w.calls.filter(x => x.sel === "setMinimumPressDuration:").map(x => x.args[0]); };
+  assert.ok(edgeTimes(99).every(v => v === 1) && edgeTimes(0).every(v => v === 0.2) && edgeTimes("x").every(v => v === 0.35));
+});
+check("a build that fails half way leaves the tweak off: Camera Control stays iOS's, and it says so once", () => {
+  const w = makeWorld({ missing: ["SBFTouchPassThroughView"] });
+  assert.ok(w.hasLog("build"), w.logs.join("|")); assert.ok(!w.hasLog("ready")); assert.ok(!w.visible(), "no strips from a half built window");
+  const v = makeWorld({ front: null, prefs: { edge: "Both" }, missing: ["SBFTouchPassThroughView"] }); v.hooks["SpringBoard frontDisplayDidChange:"]("s", () => {}, null); v.onPrefs(); assert.ok(!v.windowHidden.includes(false), "no strip takes touches");
+  assert.strictEqual(w.press(1, K(1)), 1); w.advance(1); assert.strictEqual(w.press(3, K(1)), 1); assert.deepStrictEqual(w.launched, []);
+  assert.strictEqual(w.press(1, K(2)), 1); w.press(3, K(2)); assert.ok(!w.windowHidden.includes(false));
+});
+check("a second click whose end never comes does not keep the menu open for ever", () => {
+  const w = makeWorld({}); tap(w, 1, 0.1); w.press(1, K(2)); w.advance(0.3); assert.ok(w.visible()); w.advance(25); assert.ok(!w.visible());
+});
+check("switched off while a click waits for its second: switched on again, the next click is a first click", () => {
+  const w = makeWorld({}); tap(w, 1, 0.1); w.onSwitch(false); w.advance(5); w.onSwitch(true);
+  tap(w, 2, 0.1); assert.ok(!w.visible(), "no menu from a click that only looks like a second one"); w.advance(1); assert.deepStrictEqual(w.launched, [[CAMERA, false]]);
+});
+check("a first click waiting for a second does nothing once the phone is in a call or the second goes to iOS", () => {
+  const w = makeWorld({}); tap(w, 1, 0.1); w.state.call = true; w.advance(1); assert.deepStrictEqual(w.launched, [], "not while a call comes in");
+  const v = makeWorld({}); tap(v, 1, 0.1); v.state.call = true; assert.strictEqual(v.press(1, K(2)), 1, "second press is iOS's"); v.press(3, K(2)); v.advance(1); assert.deepStrictEqual(v.launched, [], "iOS does that click; not done twice");
+});
+check("switched off while the popup is fading out: its views are removed, not left for a timer that will not run", () => {
+  const w = makeWorld({}); openMenu(w); w.advance(1); w.ours("camerapop-backdrop"); const before = w.count("removeFromSuperview"); w.onSwitch(false); w.advance(1);
+  assert.ok(w.count("removeFromSuperview") - before >= 2, "removed: " + (w.count("removeFromSuperview") - before));
+});
+check("the system hold is switched off by SpringBoard if jinsb goes away, like the window is hidden", () => {
+  const w = makeWorld({}); assert.ok(w.gone.some(x => x.sel === "setEnabled:" && x.arg === 0), "system hold"); assert.ok(w.gone.some(x => x.sel === "setHidden:" && x.arg === 1), "window");
+});
+check("no method to add the system hold: one log line, it is never switched on, the Home Screen strip still works", () => {
+  const w = makeWorld({ noAdd: true, prefs: { edge: "Right" } });
+  assert.ok(w.hasLog("system gesture")); assert.ok(!sysEnabledCalls(w).includes(true)); assert.strictEqual(w.systemAdded.length, 0);
+  const v = makeWorld({ noAdd: true, front: null, prefs: { edge: "Right" } }); v.touch("camerapop-edge:R", 1, 430, 400); v.touch("camerapop-edge:R", 2, 380, 400); assert.strictEqual(popupAt(v).length, 1);
+});
+check("the keyboard's animations are taken off when the tweak is switched off right after closing", () => {
+  const w = makeWorld({ keyboard: true }); overlay(w); w.advance(1); assert.ok(w.calls.some(c => c.sel === "addAnimation:forKey:"), "keyboard fitted");
+  tap(w, 90, 0.9); const off = () => w.calls.filter(c => c.sel === "removeAnimationForKey:").length; const b = off();
+  w.onSwitch(false); w.advance(1); assert.ok(off() - b >= 2, "keyboard animations removed: " + (off() - b));
+});
+check("an error that starts a press leaves the whole press to iOS, not just its first message", () => {
+  const gone = [], w = makeWorld({ missing: gone }); gone.push("UIImageView"); tap(w, 1, 0.1);        // built fine; the popup cannot be made
+  assert.strictEqual(w.press(1, K(2)), 1, "the start reaches iOS"); w.advance(0.05); assert.strictEqual(w.press(3, K(2)), 1, "so does the end"); w.advance(1);
+  assert.ok(w.hasLog("camera control")); assert.deepStrictEqual(w.launched, [], "the first click is not also answered here"); assert.ok(!w.visible());
 });
 
 console.log(process.exitCode ? "FAILED" : "camerapop: " + passed + " checks passed");
